@@ -94,7 +94,11 @@ export const LABELS: Record<string, string> = {
 /** Tones for LMS statuses on top of the template's statusTone(). */
 export function lmsTone(status: string): "slate" | "blue" | "emerald" | "amber" | "rose" | "indigo" {
   const s = status.toUpperCase();
-  if (["ACTIVE", "CONFIRMED", "RESOLVED", "APPROVED", "ACCEPTED", "EXECUTED", "PASS", "VERIFIED", "FULFILLED", "PLEDGED", "IN_CUSTODY"].includes(s)) return "emerald";
+  if (["ACTIVE", "CONFIRMED", "RESOLVED", "APPROVED", "ACCEPTED", "EXECUTED", "PASS", "VERIFIED", "FULFILLED", "PLEDGED", "IN_CUSTODY", "COMPLETED", "POSTED", "PAID"].includes(s)) return "emerald";
+  if (["REQUESTED", "AUTHORISED", "TRANSFER_PENDING", "RUNNING", "DUE", "PARTIAL"].includes(s)) return "indigo";
+  if (["OVERDUE", "PARTIAL_OVERDUE", "REVERSED"].includes(s)) return "rose";
+  if (["PENDING_REVIEW"].includes(s)) return "amber";
+  if (["CLOSED"].includes(s)) return "slate";
   if (["PROSPECT", "DRAFT", "SUBMITTED", "GENERATED", "REGISTERED", "PROPOSED"].includes(s)) return "blue";
   if (["UNDER_REVIEW", "PENDING_CREDIT_ASSESSMENT", "UNDER_VERIFICATION"].includes(s)) return "indigo";
   if (["PENDING", "PENDING_APPROVAL", "OPEN", "PENDING_OWNER_APPROVAL", "PENDING_DOCUMENTS", "PENDING_ACCEPTANCE", "ESCALATED", "WARN", "RELEASE_AUTHORISED"].includes(s)) return "amber";
@@ -135,7 +139,25 @@ export const STATUS_LABEL: Record<string, string> = {
   APPROVE_WITH_CONDITIONS: "Approve with conditions", PRE_DISBURSEMENT: "Before disbursement", POST_DISBURSEMENT: "After disbursement",
   EN: "English", KM: "Khmer", BILINGUAL: "Bilingual", WET: "Wet signature", ELECTRONIC: "Electronic acknowledgement",
   FULL: "Full", LIMITED: "Limited",
+  REQUESTED: "Requested", AUTHORISED: "Authorised", TRANSFER_PENDING: "Transfer pending", CONFIRMED: "Confirmed", REVERSED: "Reversed",
+  COMPLETED: "Completed", PENDING_REVIEW: "Pending review", CLOSED: "Closed", POSTED: "Posted", RUNNING: "Running",
+  PAID: "Paid", DUE: "Due today", OVERDUE: "Overdue", PARTIAL: "Partly paid", PARTIAL_OVERDUE: "Partly paid, overdue",
+  CASH: "Cash", BANK_TRANSFER: "Bank transfer", WALLET: "Mobile wallet", UNAPPLIED: "Unapplied credit",
+  PRINCIPAL: "Principal", INTEREST: "Interest", FEE: "Fee", PENALTY: "Penalty", INTEREST_ACCRUED: "Interest accrued",
+  INTEREST_DUE: "Interest due", WRONG_LOAN: "Wrong loan", WRONG_AMOUNT: "Wrong amount", RETURNED: "Returned by bank",
+  DUPLICATE: "Duplicate", DISBURSEMENT: "Disbursement", FEE_CHARGED: "Fee charged", FEE_DEDUCTED: "Fee deducted",
+  REPAYMENT_ALLOCATION: "Repayment allocation", UNAPPLIED_IN: "Unapplied in", UNAPPLIED_OUT: "Unapplied applied", REVERSAL: "Reversal",
+  PENALTY_CHARGED: "Penalty charged", REPAYMENT: "Repayment", ACCRUAL: "Interest accrual", BILLING: "Interest billing",
+  MANUAL: "Manual journal", CASH_VARIANCE: "Cash variance", REPAYMENT_REVERSAL: "Repayment reversal",
+  DISBURSEMENT_REVERSAL: "Disbursement reversal", ASSET: "Asset", CONTRA_ASSET: "Contra-asset", LIABILITY: "Liability",
+  EQUITY: "Equity", REVENUE: "Revenue", EXPENSE: "Expense", MEMO: "Memo",
 };
+
+/** Idempotency-Key header for financial commands (§15.1); keep the key for retries of the same action. */
+export function idem(key?: string): Record<string, string> {
+  const k = key ?? (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+  return { "Idempotency-Key": k };
+}
 
 export function statusLabel(code?: string | null): string {
   if (!code) return "—";

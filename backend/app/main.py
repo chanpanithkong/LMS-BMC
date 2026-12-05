@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1 import auth, dashboard, notifications, settings as settings_router, users
 from app.api.v1 import audit, borrowers, documents, org, products
-from app.api.v1 import applications, collateral, loans
+from app.api.v1 import accounting, applications, collateral, disbursements, loans, repayments
 # __MODULE_ROUTER_IMPORTS__  (add: from app.api.v1 import customers, invoices, ...)
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, Base, engine
@@ -133,6 +133,9 @@ api_routers = [
     applications.router,
     loans.router,
     collateral.router,
+    disbursements.router,
+    repayments.router,
+    accounting.router,
     # __MODULE_ROUTERS__
 ]
 for r in api_routers:

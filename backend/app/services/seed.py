@@ -162,6 +162,7 @@ async def seed_initial_data(db: AsyncSession) -> None:
     await seed_borrowers(db, branches, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
     await seed_products(db, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
     await seed_templates(db, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
+    await seed_accounting(db)
     # __SEED_MASTER_DATA__  (call module seed functions here, e.g. await seed_customers(db))
     await db.commit()
 
@@ -384,4 +385,47 @@ async def seed_templates(db: AsyncSession, users: dict) -> None:
                                     status="APPROVED", created_by=maker.id if maker else None,
                                     submitted_by=maker.id if maker else None, approved_by=checker.id if checker else None,
                                     approved_at=now))
+    await db.flush()
+
+
+# §12.1 illustrative chart of accounts (to be confirmed by the accountant, V-10) and default posting roles.
+CHART_OF_ACCOUNTS = [
+    ("1000", "Cash on hand", "សាច់ប្រាក់ក្នុងដៃ", "ASSET"),
+    ("1010", "Bank accounts", "គណនីធនាគារ", "ASSET"),
+    ("1100", "Loans receivable - principal", "ឥណទានត្រូវទទួល - ប្រាក់ដើម", "ASSET"),
+    ("1110", "Interest receivable", "ការប្រាក់ត្រូវទទួល", "ASSET"),
+    ("1120", "Fees and penalties receivable", "កម្រៃ និងប្រាក់ពិន័យត្រូវទទួល", "ASSET"),
+    ("1190", "Allowance for loan losses", "សំវិធានធនសម្រាប់ការខាតបង់ឥណទាន", "CONTRA_ASSET"),
+    ("1200", "Collateral held for sale", "ទ្រព្យធានាកាន់កាប់សម្រាប់លក់", "ASSET"),
+    ("2000", "Accounts payable", "គណនីត្រូវបង់", "LIABILITY"),
+    ("2100", "Unapplied borrower payments", "ប្រាក់អ្នកខ្ចីមិនទាន់កាត់កង", "LIABILITY"),
+    ("2110", "Deferred fee income", "ចំណូលកម្រៃពន្យារ", "LIABILITY"),
+    ("3000", "Owner's equity", "មូលធនម្ចាស់", "EQUITY"),
+    ("4000", "Interest income", "ចំណូលការប្រាក់", "REVENUE"),
+    ("4100", "Fee income", "ចំណូលកម្រៃ", "REVENUE"),
+    ("4200", "Penalty income", "ចំណូលប្រាក់ពិន័យ", "REVENUE"),
+    ("4300", "Recoveries of written-off loans", "ការប្រមូលមកវិញនៃឥណទានលុបចោល", "REVENUE"),
+    ("5000", "Impairment expense", "ចំណាយលើការធ្លាក់ថ្លៃ", "EXPENSE"),
+    ("5100", "Write-off expense", "ចំណាយលុបចោលឥណទាន", "EXPENSE"),
+    ("5200", "Operating expenses", "ចំណាយប្រតិបត្តិការ", "EXPENSE"),
+    ("5900", "Cash over / short and rounding", "សាច់ប្រាក់លើស/ខ្វះ និងការបង្គត់", "EXPENSE"),
+    ("9000", "Memo: written-off loans", "កំណត់ចំណាំ៖ ឥណទានលុបចោល", "MEMO"),
+]
+DEFAULT_MAPPINGS = {
+    "CASH": "1000", "BANK_TRANSFER": "1010", "WALLET": "1010", "LOAN_PRINCIPAL": "1100", "INTEREST_RECEIVABLE": "1110",
+    "FEE_RECEIVABLE": "1120", "PENALTY_RECEIVABLE": "1120", "INTEREST_INCOME": "4000", "FEE_INCOME": "4100",
+    "PENALTY_INCOME": "4200", "UNAPPLIED": "2100", "CASH_OVER_SHORT": "5900",
+}
+
+
+async def seed_accounting(db: AsyncSession) -> None:
+    from app.models.accounting import AccountMapping, GLAccount
+
+    have = {a.code for a in (await db.execute(select(GLAccount))).scalars().all()}
+    for code, en, km, kind in CHART_OF_ACCOUNTS:
+        if code not in have:
+            db.add(GLAccount(code=code, name_en=en, name_km=km, account_type=kind))
+    if not (await db.execute(select(AccountMapping).limit(1))).scalar_one_or_none():
+        for key, code in DEFAULT_MAPPINGS.items():
+            db.add(AccountMapping(key=key, account_code=code))
     await db.flush()

@@ -27,6 +27,11 @@ from app.models.origination import (
 from app.models.collateral import (
     CollateralAsset, CollateralLink, CollateralMovement, CollateralValuation, GuaranteeLink, Guarantor,
 )
+from app.models.accounting import AccountingPeriod, AccountMapping, GLAccount, JournalEntry, JournalLine
+from app.models.ledger import (
+    BackdateApproval, CashierSession, Disbursement, EodRun, IdempotencyRecord, LoanBalance, LoanBalanceSnapshot,
+    LoanInstallment, LoanTransaction, Repayment, RepaymentAllocation, ReversalRequest,
+)
 # __MODULE_MODEL_IMPORTS__  (add: from app.models.<module> import ...)
 
 __all__ = [

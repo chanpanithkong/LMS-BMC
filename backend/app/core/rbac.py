@@ -30,6 +30,10 @@ BUSINESS_MODULES: List[str] = [
     "loans",         # LOAN/AGR — loan accounts, agreements, acceptance
     "collateral",    # CLT — collateral and guarantors
     "templates",     # AGR — document templates (maker-checker)
+    "disbursements",  # DISB — request (C), authorise (A), confirm / fail (P), reversal request (R) and approval (A)
+    "repayments",     # PAY/LOAN — record (C), reversal request (R) and approval (A), backdating approval (A), receipts (E)
+    "cashier",        # PAY §12.6 — cashier sessions: open/close own (C,P), review variances (A)
+    "accounting",     # ACC — chart, mappings, journals (C), approval (A), periods, end of day (P), reconciliation
     # __BUSINESS_MODULES__
 ]
 
@@ -65,30 +69,30 @@ DEFAULT_RBAC_MATRIX: Dict[str, Dict[str, str]] = {
     "SYSADMIN": {"dashboard": _V, "users": "V,C,U,D", "roles": "V,U", "settings": "V,U", "notifications": "V,U",
                  "reports": _V, "audit": "V,E"},
     # Users ○ approve (financial grants); products ● approve; borrowers ●; reports/audit ●.
-    "OWNER": {"applications": "V,E", "assessments": "V", "approvals": "V,A,J", "exceptions": "V,A,J", "loans": "V,X,E", "collateral": "V,A,E", "templates": "V,C,U,A", "dashboard": "V,E", "users": "V,A", "roles": "V,A", "settings": "V,U,A", "notifications": "V,U",
+    "OWNER": {"disbursements": "V,A,E", "repayments": "V,A,E", "cashier": "V,A", "accounting": "V,A,J,E", "applications": "V,E", "assessments": "V", "approvals": "V,A,J", "exceptions": "V,A,J", "loans": "V,X,E", "collateral": "V,A,E", "templates": "V,C,U,A", "dashboard": "V,E", "users": "V,A", "roles": "V,A", "settings": "V,U,A", "notifications": "V,U",
               "reports": "V,E", "audit": "V,E", "borrowers": "V,C,U,A,E", "documents": "V,C,U,E",
               "products": "V,C,U,A,J,X,E", "calculator": _V},
     # Products ○ propose; borrowers ● incl. duplicate confirmation (FR-BOR-008); audit ○ branch.
-    "BRMGR": {"applications": "V,U,P,A,E", "assessments": "V", "approvals": "V,A,J", "loans": "V,U,X,E", "collateral": "V,A", "templates": "V,C,U,A", "dashboard": _V, "settings": _V, "notifications": "V,U", "reports": "V,E", "audit": _V,
+    "BRMGR": {"disbursements": "V,A,X,E", "repayments": "V,A,E", "cashier": "V,A", "applications": "V,U,P,A,E", "assessments": "V", "approvals": "V,A,J", "loans": "V,U,X,E", "collateral": "V,A", "templates": "V,C,U,A", "dashboard": _V, "settings": _V, "notifications": "V,U", "reports": "V,E", "audit": _V,
               "borrowers": "V,C,U,A,E", "documents": "V,C,U", "products": "V,C,U", "calculator": _V},
-    "LOANOFF": {"applications": "V,C,U,X", "loans": "V,U", "collateral": "V,C,U", "templates": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": "V,C,U",
+    "LOANOFF": {"disbursements": "V,C,X", "repayments": "V", "applications": "V,C,U,X", "loans": "V,U", "collateral": "V,C,U", "templates": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": "V,C,U",
                 "documents": "V,C,U", "products": _V, "calculator": _V},
     # Borrowers ○ view (no full ID); products ○ propose.
     "CRANALYST": {"applications": "V,P", "assessments": "V,C,U,P", "loans": "V", "collateral": "V", "dashboard": _V, "notifications": "V,U", "reports": "V,E", "borrowers": _V, "documents": _V,
                   "products": "V,C,U", "calculator": _V},
     # Products ○ approve within limit.
-    "CREDAPPR": {"applications": "V", "assessments": "V", "approvals": "V,A,J", "loans": "V", "collateral": "V,A", "dashboard": _V, "notifications": "V,U", "reports": "V,E", "borrowers": _V, "documents": _V,
+    "CREDAPPR": {"disbursements": "V,A", "applications": "V", "assessments": "V", "approvals": "V,A,J", "loans": "V", "collateral": "V,A", "dashboard": _V, "notifications": "V,U", "reports": "V,E", "borrowers": _V, "documents": _V,
                  "products": "V,A,J", "calculator": _V},
     # Borrowers ○ basic: no documents, no full identification (AT-BOR-02).
-    "CASHIER": {"loans": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "calculator": _V},
+    "CASHIER": {"disbursements": "V,P", "repayments": "V,C,R,E", "cashier": "V,C,P", "loans": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "calculator": _V},
     # Currencies and exchange rates (FR-ORG-003/004); products ○ accounting view.
-    "ACCT": {"loans": "V", "dashboard": _V, "settings": "V,U", "notifications": "V,U", "reports": "V,E", "borrowers": _V,
+    "ACCT": {"disbursements": "V,P,R,E", "repayments": "V,R,E", "cashier": "V,A", "accounting": "V,C,U,P,E", "loans": "V", "dashboard": _V, "settings": "V,U", "notifications": "V,U", "reports": "V,E", "borrowers": _V,
              "products": _V, "calculator": _V},
-    "COLLOFF": {"loans": "V", "collateral": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V},
+    "COLLOFF": {"repayments": "V", "loans": "V", "collateral": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V},
     "CLTOFF": {"applications": "V", "loans": "V", "collateral": "V,C,U,P", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "documents": "V,C"},
-    "AUDITOR": {"applications": "V", "assessments": "V", "approvals": "V", "exceptions": "V", "loans": "V", "collateral": "V", "templates": "V", "dashboard": _V, "users": _V, "roles": _V, "settings": _V, "notifications": "V,U",
+    "AUDITOR": {"disbursements": "V,E", "repayments": "V,E", "cashier": "V", "accounting": "V,E", "applications": "V", "assessments": "V", "approvals": "V", "exceptions": "V", "loans": "V", "collateral": "V", "templates": "V", "dashboard": _V, "users": _V, "roles": _V, "settings": _V, "notifications": "V,U",
                 "reports": "V,E", "audit": "V,E", "borrowers": _V, "documents": _V, "products": _V, "calculator": _V},
-    "READONLY": {"applications": "V", "loans": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "products": _V},
+    "READONLY": {"repayments": "V", "applications": "V", "loans": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "products": _V},
 }
 
 

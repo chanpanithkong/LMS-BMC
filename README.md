@@ -54,10 +54,11 @@ Seed data: branches PP1, SRP, BTB, KCM; USD/KHR rates; KH-DEFAULT holiday calend
 7 sample borrowers (C-00001 … C-00007); products PL, BL, MKT, AGR (PL has v2 waiting for approval).
 
 ## Delivered so far
-Phases 1–3 of the SRS: see `docs/BUILD_PLAN.md`. Pages: Borrowers, Documents, Loan Applications, Approvals, Loans,
-Collateral & Guarantors, Document Templates, Loan Products, Loan Calculator, Users & Roles, Organisation, Audit Log,
-Notifications, Settings. Backend tests: `pytest -q` (67 passing, including SRS schedule examples E1–E14 and the
-phase 3 acceptance tests AT-APP, AT-CRA, AT-AGR, AT-CLT).
+Phases 1–4 of the SRS: see `docs/BUILD_PLAN.md`. Pages: Borrowers, Documents, Loan Applications, Approvals, Loans,
+Collateral & Guarantors, Disbursements, Repayments, Cashier Sessions, Accounting, Document Templates, Loan Products,
+Loan Calculator, Users & Roles, Organisation, Audit Log, Notifications, Settings. Backend tests: `pytest -q`
+(82 passing, including SRS schedule examples E1–E14 and the acceptance tests AT-APP, AT-CRA, AT-AGR, AT-CLT,
+AT-DISB, AT-PAY, AT-LOAN and AT-ACC).
 
 Phase 3 notes:
 - Seed adds approved v1 document templates (EN, KM and bilingual) for the loan agreement, repayment schedule,
@@ -67,6 +68,16 @@ Phase 3 notes:
   (`fonts-noto-core` in the Docker image; on Windows the built-in Khmer UI font is used, or drop
   `NotoSansKhmer-Regular.ttf` into `backend/app/assets/`).
 - Approval limits come from each user's `approval_limit_usd` / `approval_limit_khr` and the product approval matrix.
-- `POST /api/v1/loan-applications/run-expiry` expires idle files; the daily scheduler arrives with phase 4 end of day.
-- Disbursement is phase 4. The credit bureau is not connected, so the credit history panel shows internal data only.
+- The credit bureau is not connected, so the credit history panel shows internal data only.
+
+Phase 4 notes:
+- Financial commands (disbursement request/confirm, repayment, reversal approval, manual journal) need an
+  `Idempotency-Key` header; the same key and body replays the first response. The web app sends one per action.
+- Flow: loan officer requests a disbursement → a different user (branch manager) authorises → cashier pays out cash
+  from an open cashier session (or a bank transfer is sent and confirmed). Fees marked DEDUCTED reduce the net payout.
+- End of day (accrual, billing, applying held credit, snapshots, application expiry, reconciliation) runs from
+  Accounting → End of day or `POST /api/v1/accounting/eod`; missed days are caught up in order. It is not scheduled
+  automatically yet; call the endpoint from cron in production.
+- The chart of accounts and posting rules are seeded; a missing posting rule blocks the transaction
+  (`ACCOUNT_MAPPING_MISSING`).
 <!-- __SEED_ACCOUNTS__ -->

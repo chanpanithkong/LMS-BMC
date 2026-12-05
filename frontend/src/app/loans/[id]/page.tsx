@@ -10,8 +10,9 @@ import { apiFetch, downloadFile } from "@/lib/api";
 import { GENERATED_DOC_TYPES, LABELS, errorText, fmtDate, fmtDateTime, fmtMoney, statusLabel } from "@/lib/lms";
 import { Badge, Button, Card, Input, Modal, Section, Select } from "@/components/ui";
 import { Field, KV, ReasonModal, ScheduleTable, StatusBadge, Tabs } from "@/components/lms-ui";
+import { LoanDisbursementPanel, LoanLedgerPanel, LoanServicingPanel } from "@/components/servicing";
 
-type TabKey = "terms" | "documents" | "security" | "history";
+type TabKey = "servicing" | "disbursement" | "ledger" | "terms" | "documents" | "security" | "history";
 
 export default function LoanDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -19,7 +20,7 @@ export default function LoanDetailPage() {
   const [l, setL] = useState<any>(null);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
-  const [tab, setTab] = useState<TabKey>("documents");
+  const [tab, setTab] = useState<TabKey | null>(null);
   const [gen, setGen] = useState({ doc_type: "", language: "BILINGUAL" });
   const [busy, setBusy] = useState(false);
   const [exec, setExec] = useState<any>(null);
@@ -27,7 +28,11 @@ export default function LoanDetailPage() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
-    try { setL(await apiFetch(`/loans/${id}`)); setErr(""); } catch (e) { setErr(errorText(e)); }
+    try {
+      const x = await apiFetch<any>(`/loans/${id}`);
+      setL(x); setErr("");
+      setTab((t) => t ?? (x.status === "ACTIVE" ? "servicing" : ["ACCEPTED", "PENDING_DISBURSEMENT"].includes(x.status) ? "disbursement" : "documents"));
+    } catch (e) { setErr(errorText(e)); }
   }, [id]);
   useEffect(() => { load(); }, [load]);
 
@@ -84,9 +89,17 @@ export default function LoanDetailPage() {
         <div className="rounded-lg border border-info/40 bg-info-soft p-2 text-xs khmer-safe">{tr("Generate the loan agreement, have it signed, and record the signed copy before accepting the terms.")}</div>
       )}
 
-      <Tabs tabs={[{ key: "documents", label: "Agreements and documents", count: l.documents.length }, { key: "terms", label: "Terms and schedule" },
+      <Tabs tabs={[
+        ...(l.status === "ACTIVE" || l.status === "CLOSED" ? [{ key: "servicing" as TabKey, label: "Repayments and balances" }] : []),
+        ...(["ACCEPTED", "PENDING_DISBURSEMENT", "ACTIVE", "CLOSED"].includes(l.status) ? [{ key: "disbursement" as TabKey, label: "Disbursement" }] : []),
+        ...(l.status === "ACTIVE" || l.status === "CLOSED" ? [{ key: "ledger" as TabKey, label: "Ledger" }] : []),
+        { key: "documents", label: "Agreements and documents", count: l.documents.length }, { key: "terms", label: "Terms and schedule" },
         { key: "security", label: "Collateral and guarantors", count: l.collateral.length + l.guarantors.length }, { key: "history", label: "History" }]}
-        value={tab} onChange={setTab} />
+        value={tab ?? "documents"} onChange={setTab} />
+
+      {tab === "servicing" && <LoanServicingPanel loan={l} />}
+      {tab === "disbursement" && <LoanDisbursementPanel loan={l} onChanged={load} />}
+      {tab === "ledger" && <LoanLedgerPanel loanId={l.id} />}
 
       {tab === "terms" && (
         <div className="space-y-5">

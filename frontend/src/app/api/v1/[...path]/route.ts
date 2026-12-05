@@ -11,7 +11,7 @@ async function proxyRequest(
   const targetUrl = `${BACKEND_INTERNAL_URL}/api/v1/${path.join("/")}${search}`;
 
   const headers = new Headers();
-  const forwardHeaders = ["authorization", "content-type", "cookie", "x-request-id"];
+  const forwardHeaders = ["authorization", "content-type", "cookie", "x-request-id", "x-branch-id", "idempotency-key", "accept-language"];
   for (const h of forwardHeaders) {
     const val = req.headers.get(h);
     if (val) headers.set(h, val);

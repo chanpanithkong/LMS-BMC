@@ -2,10 +2,11 @@
 
 Status: `todo` -> `partial` -> `done` (acceptance tests pass). `deferred` = optional item left out, with reason.
 
-Summary: deferred 1, done 99, partial 4, todo 124 (of 228)
+Summary: deferred 3, done 138, partial 11, todo 76 (of 228)
 
 Phases 1-2 delivered: sign-in & users, organisation, audit, borrowers, documents, loan products, schedule engine.
 Phase 3 delivered: loan applications, credit assessment, approvals with limits, conditions and exceptions, bilingual agreements, collateral and guarantors.
+Phase 4 delivered: disbursement with fee deduction and schedule anchoring, repayments (waterfall, receipts, unapplied credit, reversals, backdating), loan ledger and balances, chart of accounts and automatic journals, cashier sessions, end of day, reconciliation.
 
 | Req ID | Prio | Title | API | UI | Tests | Status | Notes |
 |---|---|---|---|---|---|---|---|
@@ -101,17 +102,17 @@ Phase 3 delivered: loan applications, credit assessment, approvals with limits, 
 | FR-CLT-008 | Must | Collateral history | asset history + audit | /collateral/{id} | test_origination | done |  |
 | FR-CLT-009 | Must | Guarantors | /guarantors, /loan-applications/{id}/guarantors | /collateral (Guarantors tab) | test_origination | done | ID number encrypted and masked |
 | FR-CLT-010 | Should | Guarantee release | POST /guarantee-links/{id}/release | /collateral (Guarantors tab) | test_origination | done |  |
-| FR-DISB-001 | Must | Disbursement request | - | - | - | todo | Later phase |
-| FR-DISB-002 | Must | Pre-disbursement checks | - | - | - | todo | Later phase |
-| FR-DISB-003 | Must | Disbursement authorisation | - | - | - | todo | Later phase |
-| FR-DISB-004 | Must | Cash and bank transfer methods | - | - | - | todo | Later phase |
-| FR-DISB-005 | Must | Atomic confirmation | - | - | - | todo | Later phase |
-| FR-DISB-006 | Must | Fees deducted from proceeds | - | - | - | todo | Later phase |
-| FR-DISB-007 | Must | Duplicate and over-limit prevention | - | - | - | todo | Later phase |
-| FR-DISB-008 | Could | Partial disbursement | - | - | - | todo | Later phase |
-| FR-DISB-009 | Must | Failure handling | - | - | - | todo | Later phase |
-| FR-DISB-010 | Must | Controlled reversal | - | - | - | todo | Later phase |
-| FR-DISB-011 | Must | Schedule anchoring | - | - | - | todo | Later phase |
+| FR-DISB-001 | Must | Disbursement request | POST /loans/{id}/disbursements (Idempotency-Key) | /loans/{id} Disbursement tab | test_servicing | done | Full principal only; value date between approval and today |
+| FR-DISB-002 | Must | Pre-disbursement checks | GET /loans/{id}/disbursement-checks | /loans/{id} Disbursement tab | test_servicing | done | Terms, executed agreement, conditions, collateral, guarantors, commitment |
+| FR-DISB-003 | Must | Disbursement authorisation | /disbursements/{id}/authorise | /disbursements | test_servicing | done | Requester cannot authorise (SoD) |
+| FR-DISB-004 | Must | Cash and bank transfer methods | /execute, /confirm | /disbursements | test_servicing | done | Cash needs an open cashier session with enough cash; bank transfer goes TRANSFER_PENDING then confirm |
+| FR-DISB-005 | Must | Atomic confirmation | /disbursements/{id}/confirm | /disbursements | test_servicing | done | Ledger, balances, journal and loan activation in one transaction |
+| FR-DISB-006 | Must | Fees deducted from proceeds | fee_lines() | request form shows fees and net | test_servicing | done | AT-DISB-04: DEDUCTED fees reduce net proceeds and post to fee income |
+| FR-DISB-007 | Must | Duplicate and over-limit prevention | EXCEEDS_COMMITMENT, idempotent confirm | - | test_servicing | done | AT-DISB-01, AT-DISB-02 |
+| FR-DISB-008 | Could | Partial disbursement | - | - | - | deferred | Could: tranches not enabled (PARTIAL_DISBURSEMENT_NOT_SUPPORTED) |
+| FR-DISB-009 | Must | Failure handling | /disbursements/{id}/fail | /disbursements | test_servicing | done | AT-DISB-03: no balance or journal created |
+| FR-DISB-010 | Must | Controlled reversal | /reversal-request, /reverse | /disbursements | test_servicing | done | Second user approves; blocked once repayments exist; loan returns to PENDING_DISBURSEMENT |
+| FR-DISB-011 | Must | Schedule anchoring | activate() re-anchors schedule | /loans/{id} schedule | test_servicing | done | First due date recomputed from the actual value date |
 | FR-CALC-001 | Must | Supported methods | engine.generate_schedule | /calculator | test_engine E1-E14 | done |  |
 | FR-CALC-002 | Must | Amortisation types | engine | /calculator | test_engine | done |  |
 | FR-CALC-003 | Must | Frequencies | engine | /calculator | test_engine | done |  |
@@ -126,30 +127,30 @@ Phase 3 delivered: loan applications, credit assessment, approvals with limits, 
 | FR-CALC-012 | Must | Schedule preview API | POST /calculations/schedule-preview | /calculator | test_engine | done |  |
 | FR-CALC-013 | Could | Variable rate changes | - | - | - | deferred | Could; variable-rate fields stored on product only |
 | FR-CALC-014 | Must | Validation suite | - | - | test_engine (E1-E14, AT-CALC-01..03) | done |  |
-| FR-PAY-001 | Must | Record repayment | - | - | - | todo | Later phase |
-| FR-PAY-002 | Must | Outstanding display | - | - | - | todo | Later phase |
-| FR-PAY-003 | Must | Configurable waterfall | - | - | - | todo | Later phase |
-| FR-PAY-004 | Must | Component allocations | - | - | - | todo | Later phase |
-| FR-PAY-005 | Must | Partial and advance payments | - | - | - | todo | Later phase |
-| FR-PAY-006 | Must | Unapplied and excess payments | - | - | - | todo | Later phase |
-| FR-PAY-007 | Must | Receipts | - | - | - | todo | Later phase |
-| FR-PAY-008 | Must | Duplicate prevention | - | - | - | todo | Later phase |
-| FR-PAY-009 | Must | Backdated payments | - | - | - | todo | Later phase |
-| FR-PAY-010 | Must | Payment reversal | - | - | - | todo | Later phase |
-| FR-PAY-011 | Should | Refunds | - | - | - | todo | Later phase |
-| FR-PAY-012 | Must | Concurrency control | - | - | - | todo | Later phase |
-| FR-PAY-013 | Must | Daily collection reconciliation | - | - | - | todo | Later phase |
-| FR-LOAN-001 | Must | Loan account creation | - | - | - | todo | Later phase |
-| FR-LOAN-002 | Must | Loan account number | - | - | - | todo | Later phase |
-| FR-LOAN-003 | Must | Transaction ledger | - | - | - | todo | Later phase |
-| FR-LOAN-004 | Must | Separate balance components | - | - | - | todo | Later phase |
-| FR-LOAN-005 | Must | Interest states | - | - | - | todo | Later phase |
-| FR-LOAN-006 | Must | As-of-date balances | - | - | - | todo | Later phase |
-| FR-LOAN-007 | Must | Daily snapshots | - | - | - | todo | Later phase |
-| FR-LOAN-008 | Must | Loan status management | - | - | - | todo | Later phase |
-| FR-LOAN-009 | Must | Closed loan protection | - | - | - | todo | Later phase |
-| FR-LOAN-010 | Must | Reconciliation | - | - | - | todo | Later phase |
-| FR-LOAN-011 | Must | Loan statement | - | - | - | todo | Later phase |
+| FR-PAY-001 | Must | Record repayment | POST /loans/{id}/repayments (Idempotency-Key) | /repayments, /loans/{id} | test_servicing | done |  |
+| FR-PAY-002 | Must | Outstanding display | GET /loans/{id}/servicing, /repayments/preview | Record repayment dialog | test_servicing | done | Total due on value date and allocation preview |
+| FR-PAY-003 | Must | Configurable waterfall | loan_balances.waterfall (default PENALTY>FEE>INTEREST>PRINCIPAL) | - | test_servicing | done | AT-PAY-01; per-loan order stored on the balance record |
+| FR-PAY-004 | Must | Component allocations | repayment_allocations | allocation view | test_servicing | done |  |
+| FR-PAY-005 | Must | Partial and advance payments | allocate(), apply_unapplied() | - | test_servicing | partial | Advance payments held as unapplied until due (EOD applies them); principal-prepayment option not built |
+| FR-PAY-006 | Must | Unapplied and excess payments | unapplied component, UAP internal repayments | balances, receipt | test_servicing | done | AT-PAY-02 |
+| FR-PAY-007 | Must | Receipts | GET /repayments/{id}/receipt | print button | test_servicing | done | Bilingual PDF; reprints marked COPY and logged |
+| FR-PAY-008 | Must | Duplicate prevention | Idempotency-Key, DUPLICATE_REFERENCE | - | test_servicing | done |  |
+| FR-PAY-009 | Must | Backdated payments | /loans/{id}/backdate-approvals | /loans/{id} servicing tab | test_servicing | done | Window from settings (default 3 days); manager approval valid until end of next day |
+| FR-PAY-010 | Must | Payment reversal | /repayments/{id}/reversal-requests, /reversal-requests/{id}/approve | /repayments (Reversal requests tab) | test_servicing | done | AT-PAY-04; later payments re-allocated in value-date order |
+| FR-PAY-011 | Should | Refunds | - | - | - | todo | Phase 5 (refund of unapplied credit) |
+| FR-PAY-012 | Must | Concurrency control | per-loan lock + SELECT FOR UPDATE | - | test_servicing | done | AT-PAY-03 |
+| FR-PAY-013 | Must | Daily collection reconciliation | /cashier-sessions (open, close, review) | /cashier | test_servicing | done | Variance needs supervisor review and posts to cash over/short |
+| FR-LOAN-001 | Must | Loan account creation | activate() on confirm | /loans/{id} | test_servicing | done | Account created at approval (phase 3), activated on disbursement |
+| FR-LOAN-002 | Must | Loan account number | L- numbering | /loans | test_servicing | done |  |
+| FR-LOAN-003 | Must | Transaction ledger | loan_transactions (append-only), GET /loans/{id}/transactions | /loans/{id} Ledger tab | test_servicing | done | Corrections are reversing rows |
+| FR-LOAN-004 | Must | Separate balance components | loan_balances components | /loans/{id} servicing tab | test_servicing | done |  |
+| FR-LOAN-005 | Must | Interest states | INTEREST_ACCRUED vs INTEREST_DUE | /loans/{id} servicing tab | test_servicing | done | EOD accrues; billing moves accrued to due |
+| FR-LOAN-006 | Must | As-of-date balances | GET /loans/{id}/balances?as_of | As-of date on servicing tab | test_servicing | done | AT-LOAN-01/02: rebuilt from ledger, not the cache |
+| FR-LOAN-007 | Must | Daily snapshots | loan_balance_snapshots (EOD) | - | test_servicing | done |  |
+| FR-LOAN-008 | Must | Loan status management | LOAN_TRANSITIONS + status history | /loans/{id} History | test_servicing | partial | ACCEPTED>PENDING_DISBURSEMENT>ACTIVE (and back on reversal); arrears and closure statuses in phase 5 |
+| FR-LOAN-009 | Must | Closed loan protection | LOAN_CLOSED guard on repayments | - | - | partial | Guard in place; closure and reopening workflow in phase 5 |
+| FR-LOAN-010 | Must | Reconciliation | svc.reconcile(), GET /accounting/reconciliation | /accounting Reconciliation | test_servicing | done | AT-LOAN-03: subledger vs GL control accounts and cache vs ledger |
+| FR-LOAN-011 | Must | Loan statement | GET /loans/{id}/transactions | /loans/{id} Ledger tab | - | partial | On-screen ledger only; printable statement in phase 5 |
 | FR-COLL-001 | Must | Missed installment detection | - | - | - | todo | Later phase |
 | FR-COLL-002 | Must | Days-past-due calculation | - | - | - | todo | Later phase |
 | FR-COLL-003 | Must | Configurable buckets | - | - | - | todo | Later phase |
@@ -189,20 +190,20 @@ Phase 3 delivered: loan applications, credit assessment, approvals with limits, 
 | FR-PEN-007 | Must | Waivers | - | - | - | todo | Later phase |
 | FR-PEN-008 | Must | Reversals and recalculation | - | - | - | todo | Later phase |
 | FR-PEN-009 | Must | Fee recognition settings | - | - | - | todo | Later phase |
-| FR-ACC-001 | Must | Chart of accounts | - | - | - | todo | Later phase |
-| FR-ACC-002 | Must | Account mappings | - | - | - | todo | Later phase |
-| FR-ACC-003 | Must | Automatic postings | - | - | - | todo | Later phase |
-| FR-ACC-004 | Must | Atomic posting | - | - | - | todo | Later phase |
-| FR-ACC-005 | Must | Balanced and immutable journals | - | - | - | todo | Later phase |
-| FR-ACC-006 | Must | Contract vs recognition separation | - | - | - | todo | Later phase |
-| FR-ACC-007 | Must | Interest accrual | - | - | - | todo | Later phase |
-| FR-ACC-008 | Should | Impairment and allowance | - | - | - | todo | Later phase |
-| FR-ACC-009 | Must | Manual journals | - | - | - | todo | Later phase |
-| FR-ACC-010 | Must | Cash and bank | - | - | - | todo | Later phase |
-| FR-ACC-011 | Must | Reports | - | - | - | todo | Later phase |
-| FR-ACC-012 | Must | Period close | - | - | - | todo | Later phase |
-| FR-ACC-013 | Must | Subledger reconciliation | - | - | - | todo | Later phase |
-| FR-ACC-014 | Should | External export | - | - | - | todo | Later phase |
+| FR-ACC-001 | Must | Chart of accounts | /accounting/accounts | /accounting Chart of accounts | test_servicing | done | Seeded chart 1000-9000 |
+| FR-ACC-002 | Must | Account mappings | /accounting/mappings | /accounting Chart of accounts | test_servicing | done | Default plus product/branch overrides |
+| FR-ACC-003 | Must | Automatic postings | post_journal() from disbursement, repayment, accrual, billing, reversal, variance | /accounting Journals | test_servicing | done |  |
+| FR-ACC-004 | Must | Atomic posting | same DB transaction as the event | - | test_servicing | done | AT-ACC-01: missing mapping rolls back the payment (ACCOUNT_MAPPING_MISSING) |
+| FR-ACC-005 | Must | Balanced and immutable journals | UNBALANCED_JOURNAL; reversal only | - | test_servicing | done | AT-ACC-02 |
+| FR-ACC-006 | Must | Contract vs recognition separation | loan ledger vs journals | - | test_servicing | partial | Separate ledgers; DPD-based accrual suspension policy not configured yet |
+| FR-ACC-007 | Must | Interest accrual | EOD accrue() | /accounting End of day | test_servicing | done | Pro-rata daily accrual per unbilled installment |
+| FR-ACC-008 | Should | Impairment and allowance | - | - | - | deferred | Should: impairment/allowance policy not specified in enough detail; later phase |
+| FR-ACC-009 | Must | Manual journals | POST /accounting/journals + approve/reject/reverse | /accounting Journals | test_servicing | done | Maker-checker; idempotent |
+| FR-ACC-010 | Must | Cash and bank | cashier sessions, CASH/BANK/WALLET mappings | /cashier | test_servicing | partial | Bank statement import and matching not built |
+| FR-ACC-011 | Must | Reports | /accounting/trial-balance, /accounts/{code}/ledger | /accounting | test_servicing | partial | Trial balance and account ledger; income statement and balance sheet in phase 5 |
+| FR-ACC-012 | Must | Period close | /accounting/periods/{code}/close, /reopen | /accounting Periods | test_servicing | done | Close checks: period ended, EOD complete, no pending manual journals, reconciled |
+| FR-ACC-013 | Must | Subledger reconciliation | GET /accounting/reconciliation (also run by EOD) | /accounting Reconciliation | test_servicing | done | AT-ACC-03 |
+| FR-ACC-014 | Should | External export | GET /accounting/journals/export (CSV) | /accounting Journals Export CSV | - | done | Balanced journal lines per date range |
 | FR-RPT-001 | Must | Portfolio reports | - | - | - | todo | Later phase |
 | FR-RPT-002 | Must | Collection reports | - | - | - | todo | Later phase |
 | FR-RPT-003 | Must | Financial reports | - | - | - | todo | Later phase |

@@ -1,5 +1,5 @@
 "use client";
-// PG-09 Loan accounts list (phase 3: approved loans awaiting acceptance and disbursement).
+// PG-09 Loan accounts list.
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -15,7 +15,7 @@ interface Row {
   branch_code?: string; product_code?: string; principal: string; currency: string; term: number; frequency: string; rate: string; rate_unit: string;
   regular_installment?: string; maturity_date?: string; created_at: string;
 }
-const STATUSES = ["PENDING_ACCEPTANCE", "ACCEPTED", "CANCELLED"];
+const STATUSES = ["PENDING_ACCEPTANCE", "ACCEPTED", "PENDING_DISBURSEMENT", "ACTIVE", "CANCELLED"];
 
 function LoansInner() {
   const { tr, lang } = useAuth();
@@ -42,7 +42,7 @@ function LoansInner() {
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={Landmark} title="Loans" subtitle="Approved loans, agreements and acceptance" />
+      <PageHeader icon={Landmark} title="Loans" subtitle="Approved loans, agreements, disbursement and servicing" />
       <Card className="p-4">
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <div className="relative min-w-[260px] flex-1">

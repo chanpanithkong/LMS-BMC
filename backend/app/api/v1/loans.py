@@ -269,6 +269,8 @@ async def _loan_detail(db, l: Loan, user: CurrentUser) -> dict:
         actions += ["generate", "execute"]
         if l.status == "PENDING_ACCEPTANCE" and executed:
             actions.append("accept_terms")
+    if l.status in ("ACCEPTED", "PENDING_DISBURSEMENT") and can("disbursements", "create"):
+        actions.append("request_disbursement")
     if l.status in ("PENDING_ACCEPTANCE", "ACCEPTED", "PENDING_DISBURSEMENT") and can("loans", "cancel"):
         actions.append("cancel")
     out.update({

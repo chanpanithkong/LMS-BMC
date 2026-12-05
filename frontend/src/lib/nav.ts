@@ -3,7 +3,7 @@
 // and "Navigation group" table. Labels are English source strings; Khmer comes from
 // lib/locales/km.json via tr(). `module` must match a key in backend app/core/rbac.py MODULES.
 import type { LucideIcon } from "lucide-react";
-import { LayoutDashboard, Users, ShieldCheck, Bell, Settings, ScrollText, UserRound, FileText, Package, Calculator, Building, ClipboardList, Gavel, Landmark, Shield, FileStack } from "lucide-react";
+import { LayoutDashboard, Users, ShieldCheck, Bell, Settings, ScrollText, UserRound, FileText, Package, Calculator, Building, ClipboardList, Gavel, Landmark, Shield, FileStack, HandCoins, Coins, Vault, BookOpen } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -44,6 +44,20 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/calculator", label: "Loan Calculator", icon: Calculator, module: "calculator" },
     ],
   },
+  {
+    key: "servicing",
+    label: "Servicing",
+    items: [
+      { href: "/disbursements", label: "Disbursements", icon: HandCoins, module: "disbursements" },
+      { href: "/repayments", label: "Repayments", icon: Coins, module: "repayments" },
+      { href: "/cashier", label: "Cashier sessions", icon: Vault, module: "cashier" },
+    ],
+  },
+  {
+    key: "finance",
+    label: "Finance",
+    items: [{ href: "/accounting", label: "Accounting", icon: BookOpen, module: "accounting" }],
+  },
   // __MODULE_NAV_GROUPS__  (insert one group per SRS navigation group here)
   {
     key: "admin",
@@ -64,6 +78,7 @@ export const QUICK_ACTIONS: { href: string; label: string; module: string }[] = 
   { href: "/borrowers?create=1", label: "Register Borrower", module: "borrowers" },
   { href: "/applications?create=1", label: "New application", module: "applications" },
   { href: "/collateral?create=1", label: "Register collateral", module: "collateral" },
+  { href: "/repayments?create=1", label: "Record repayment", module: "repayments" },
   { href: "/products?create=1", label: "New product", module: "products" },
   { href: "/users?create=1", label: "New User", module: "users" },
 ];
@@ -74,6 +89,9 @@ export const SEARCH_PREFIX_ROUTES: { prefix: string; href: string }[] = [
   { prefix: "APP-", href: "/applications" },
   { prefix: "CL-", href: "/collateral" },
   { prefix: "L-", href: "/loans" },
+  { prefix: "DSB-", href: "/disbursements" },
+  { prefix: "RCP-", href: "/repayments" },
+  { prefix: "JE-", href: "/accounting" },
 ];
 // Fallback list page for free-text searches.
 export const SEARCH_FALLBACK_ROUTE = "/borrowers";
