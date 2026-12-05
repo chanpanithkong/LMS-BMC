@@ -2,9 +2,10 @@
 
 Status: `todo` -> `partial` -> `done` (acceptance tests pass). `deferred` = optional item left out, with reason.
 
-Summary: deferred 1, done 58, partial 4, todo 165 (of 228)
+Summary: deferred 1, done 99, partial 4, todo 124 (of 228)
 
 Phases 1-2 delivered: sign-in & users, organisation, audit, borrowers, documents, loan products, schedule engine.
+Phase 3 delivered: loan applications, credit assessment, approvals with limits, conditions and exceptions, bilingual agreements, collateral and guarantors.
 
 | Req ID | Prio | Title | API | UI | Tests | Status | Notes |
 |---|---|---|---|---|---|---|---|
@@ -13,7 +14,7 @@ Phases 1-2 delivered: sign-in & users, organisation, audit, borrowers, documents
 | FR-AUTH-003 | Must | Account activation and deactivation | PATCH /users/{id} is_active | /users | test_platform | done |  |
 | FR-AUTH-004 | Must | Roles and permissions | /roles, PATCH /roles/{id}/permissions | /users (Roles tab) | test_platform | done | 12 SRS roles + bootstrap SUPER_ADMIN (installation only) |
 | FR-AUTH-005 | Must | Branch-level restrictions | branch_scope() on borrowers/documents | all lists | test_borrowers_documents | done | Out-of-branch records return 404 (AT-AUTH-01); TC-AUTH-002 says 403 - 404 chosen to avoid revealing existence |
-| FR-AUTH-006 | Must | Approval limits and delegation | approval_limit_usd/khr on users | /users (Owner edits limits) | test_platform | partial | Limits stored and editable by Owner; enforcement arrives with loan approval (phase 3); delegation deferred |
+| FR-AUTH-006 | Must | Approval limits and delegation | approval_limit_usd/khr on users | /users (Owner edits limits) | test_platform, test_origination | partial | Limits enforced at loan approval (AT-CRA-01); delegation deferred |
 | FR-AUTH-007 | Must | Separation of administration and finance | pending_role + approve-role/reject-role | /users banner | test_platform | done | Financial roles granted by non-Owner wait for Owner; nobody changes own role |
 | FR-AUTH-008 | Must | Maker-checker enforcement | assert_not_self_approval | /products/{id} | test_products | done | Product versions and role grants; later phases reuse the helper |
 | FR-AUTH-009 | Must | Session management | JWT 15 min + refresh rotation | auth-provider | test_platform | done |  |
@@ -57,49 +58,49 @@ Phases 1-2 delivered: sign-in & users, organisation, audit, borrowers, documents
 | FR-PRD-007 | Must | Approval authority and documents | approval_matrix, required_documents | /products/{id} | test_products | done |  |
 | FR-PRD-008 | Must | Early repayment, rescheduling and delinquency rules | early_repayment/rescheduling/delinquency JSON | /products/{id} | test_products | done |  |
 | FR-PRD-009 | Must | Versioning and approval | submit/approve/reject/withdraw/revise | /products/{id} | test_products | done | Approver differs from maker and submitter |
-| FR-PRD-010 | Must | No change to existing loans | VERSION_IMMUTABLE once approved | - | test_products | partial | AT-PRD-01 immutability covered; loan binding in phase 3 |
+| FR-PRD-010 | Must | No change to existing loans | VERSION_IMMUTABLE once approved | - | test_products, test_origination | done | Applications bind the version in force at submit |
 | FR-PRD-011 | Should | Test schedule preview | /loan-products/{id}/versions/{vid}/preview | /products/{id} | test_products | done |  |
-| FR-APP-001 | Must | Create application | - | - | - | todo | Later phase |
-| FR-APP-002 | Must | Income, expense and debt capture | - | - | - | todo | Later phase |
-| FR-APP-003 | Must | Collateral and guarantor information | - | - | - | todo | Later phase |
-| FR-APP-004 | Must | Supporting documents and missing-document tracking | - | - | - | todo | Later phase |
-| FR-APP-005 | Should | Preliminary affordability | - | - | - | todo | Later phase |
-| FR-APP-006 | Must | Application reference | - | - | - | todo | Later phase |
-| FR-APP-007 | Must | Submission snapshot | - | - | - | todo | Later phase |
-| FR-APP-008 | Must | Status workflow | - | - | - | todo | Later phase |
-| FR-APP-009 | Should | Comments | - | - | - | todo | Later phase |
-| FR-APP-010 | Must | Withdrawal, rejection and resubmission | - | - | - | todo | Later phase |
-| FR-APP-011 | Should | Expiry | - | - | - | todo | Later phase |
-| FR-APP-012 | Must | Application history | - | - | - | todo | Later phase |
-| FR-CRA-001 | Must | Income and expense assessment | - | - | - | todo | Later phase |
-| FR-CRA-002 | Must | Existing debt and debt-service calculation | - | - | - | todo | Later phase |
-| FR-CRA-003 | Should | Credit history | - | - | - | todo | Later phase |
-| FR-CRA-004 | Must | Configurable assessment rules and checklist | - | - | - | todo | Later phase |
-| FR-CRA-005 | Should | Risk classification | - | - | - | todo | Later phase |
-| FR-CRA-006 | Must | Analyst recommendation | - | - | - | todo | Later phase |
-| FR-CRA-007 | Must | Approval decisions within limits | - | - | - | todo | Later phase |
-| FR-CRA-008 | Must | Multi-level approval | - | - | - | todo | Later phase |
-| FR-CRA-009 | Must | Conditions | - | - | - | todo | Later phase |
-| FR-CRA-010 | Must | Exception approval | - | - | - | todo | Later phase |
-| FR-CRA-011 | Must | Maker-checker | - | - | - | todo | Later phase |
-| FR-CRA-012 | Must | Decision record | - | - | - | todo | Later phase |
-| FR-AGR-001 | Must | Document types | - | - | - | todo | Later phase |
-| FR-AGR-002 | Must | Bilingual templates | - | - | - | todo | Later phase |
-| FR-AGR-003 | Must | Required content | - | - | - | todo | Later phase |
-| FR-AGR-004 | Must | Executed version preservation | - | - | - | todo | Later phase |
-| FR-AGR-005 | Must | Signing and acknowledgement | - | - | - | todo | Later phase |
-| FR-AGR-006 | Must | Accept terms action | - | - | - | todo | Later phase |
-| FR-AGR-007 | Should | Document regeneration | - | - | - | todo | Later phase |
-| FR-CLT-001 | Must | Collateral registration | - | - | - | todo | Later phase |
-| FR-CLT-002 | Must | Ownership verification | - | - | - | todo | Later phase |
-| FR-CLT-003 | Must | Valuation and revaluation | - | - | - | todo | Later phase |
-| FR-CLT-004 | Must | Loan linkage and coverage | - | - | - | todo | Later phase |
-| FR-CLT-005 | Must | Custody and movements | - | - | - | todo | Later phase |
-| FR-CLT-006 | Must | Release control | - | - | - | todo | Later phase |
-| FR-CLT-007 | Should | Substitution and reuse | - | - | - | todo | Later phase |
-| FR-CLT-008 | Must | Collateral history | - | - | - | todo | Later phase |
-| FR-CLT-009 | Must | Guarantors | - | - | - | todo | Later phase |
-| FR-CLT-010 | Should | Guarantee release | - | - | - | todo | Later phase |
+| FR-APP-001 | Must | Create application | POST /loan-applications | /applications (New application) | test_origination | done | Product version in force on the submit date is bound to the application |
+| FR-APP-002 | Must | Income, expense and debt capture | application income/expense/installment fields | /applications/{id} | test_origination | done |  |
+| FR-APP-003 | Must | Collateral and guarantor information | /loan-applications/{id}/collateral, /guarantors | /applications/{id} (Security tab) | test_origination | done |  |
+| FR-APP-004 | Must | Supporting documents and missing-document tracking | request-documents, documents-provided, waive-document | /applications/{id} (Documents tab) | test_origination AT-APP-02 | done | Checklist from product required_documents; waiver needs reason |
+| FR-APP-005 | Should | Preliminary affordability | POST /loan-applications/{id}/preview | /applications/{id} (Affordability) | test_origination | done | Preliminary only; analyst confirms DSR |
+| FR-APP-006 | Must | Application reference | next_document_number APP-YYYY-NNNNN | - | test_origination | done |  |
+| FR-APP-007 | Must | Submission snapshot | submit -> version snapshot | /applications/{id} (History tab) | test_origination AT-APP-01 | done | Edits after return create a new version (AT-APP-03) |
+| FR-APP-008 | Must | Status workflow | action endpoints + assert_transition | /applications | test_origination | done |  |
+| FR-APP-009 | Should | Comments | POST /loan-applications/{id}/comments | /applications/{id} | test_origination | done | CREDIT-only comments hidden from non-credit staff |
+| FR-APP-010 | Must | Withdrawal, rejection and resubmission | withdraw, resubmit, decision REJECT | /applications/{id} | test_origination | done |  |
+| FR-APP-011 | Should | Expiry | POST /loan-applications/run-expiry | - | test_origination | done | Days from settings extra.application_expiry (30/30); call from a daily scheduler (phase 4 EOD) |
+| FR-APP-012 | Must | Application history | application history + audit | /applications/{id} (History tab) | test_origination | done |  |
+| FR-CRA-001 | Must | Income and expense assessment | PUT /loan-applications/{id}/assessment | /applications/{id} (Assessment tab) | test_origination | done |  |
+| FR-CRA-002 | Must | Existing debt and debt-service calculation | origination.affordability (DSR) | /applications/{id} | test_origination AT-CRA-03 | done | DSR = (existing + proposed installment) / income |
+| FR-CRA-003 | Should | Credit history | credit_history on application detail | /applications/{id} | test_origination | partial | Internal history only; credit bureau not connected (phase 7) |
+| FR-CRA-004 | Must | Configurable assessment rules and checklist | assessment checklist + rule checks -> policy exceptions | /applications/{id} | test_origination | done |  |
+| FR-CRA-005 | Should | Risk classification | risk_grade A-E | /applications/{id} | test_origination | done |  |
+| FR-CRA-006 | Must | Analyst recommendation | assessment/submit | /applications/{id} | test_origination | done |  |
+| FR-CRA-007 | Must | Approval decisions within limits | POST /loan-applications/{id}/decision | /approvals, /applications/{id} | test_origination AT-CRA-01 | done | User approval_limit_usd/khr enforced |
+| FR-CRA-008 | Must | Multi-level approval | product approval_matrix levels | /approvals | test_origination | done | Over-limit amounts move to the next level |
+| FR-CRA-009 | Must | Conditions | conditions + /conditions/{id}/fulfil | /applications/{id} | test_origination | done | PRE_DISBURSEMENT conditions block disbursement (phase 4) |
+| FR-CRA-010 | Must | Exception approval | /policy-exceptions, justify, decide | /approvals (Exceptions tab) | test_origination | done | Open exceptions block approval |
+| FR-CRA-011 | Must | Maker-checker | assert_not_self_approval | - | test_origination AT-CRA-02 | done | Analyst cannot approve own assessment |
+| FR-CRA-012 | Must | Decision record | decision record | /applications/{id} (Decision tab) | test_origination | done |  |
+| FR-AGR-001 | Must | Document types | POST /loans/{id}/documents | /loans/{id} | test_origination | done | 6 generated types |
+| FR-AGR-002 | Must | Bilingual templates | /document-templates maker-checker | /templates | test_origination | done | EN / KM / bilingual; fpdf2 + HarfBuzz Khmer shaping |
+| FR-AGR-003 | Must | Required content | services/agreements.py | - | test_origination AT-AGR-01 | done | Key terms, schedule and signature blocks added automatically |
+| FR-AGR-004 | Must | Executed version preservation | execute stores executed copy + sha256 | /loans/{id} | test_origination AT-AGR-02 | done |  |
+| FR-AGR-005 | Must | Signing and acknowledgement | POST /loans/{id}/documents/{doc}/execute | /loans/{id} (Record signing) | test_origination | done | Wet ink upload or electronic acknowledgement |
+| FR-AGR-006 | Must | Accept terms action | POST /loans/{id}/accept-terms | /loans/{id} | test_origination | done | Needs an executed agreement; agreement then locked |
+| FR-AGR-007 | Should | Document regeneration | regenerate -> earlier version SUPERSEDED | /loans/{id} | test_origination | done | DOCUMENT_OUTDATED if terms changed |
+| FR-CLT-001 | Must | Collateral registration | POST /collateral | /collateral | test_origination | done | Identifier unique per type |
+| FR-CLT-002 | Must | Ownership verification | POST /collateral/{id}/verify | /collateral/{id} | test_origination | done |  |
+| FR-CLT-003 | Must | Valuation and revaluation | POST /collateral/{id}/valuations | /collateral/{id} | test_origination | done | Future valuation dates rejected |
+| FR-CLT-004 | Must | Loan linkage and coverage | /loan-applications/{id}/collateral; coverage | /applications/{id}, /collateral/{id} | test_origination AT-CLT-02 | done | COLLATERAL_ALREADY_PLEDGED unless cross-collateral approved |
+| FR-CLT-005 | Must | Custody and movements | POST /collateral/{id}/movements | /collateral/{id} | test_origination | done |  |
+| FR-CLT-006 | Must | Release control | release-request, release-authorise, release | /collateral/{id} | test_origination AT-CLT-01 | done | Requester differs from authoriser; blocked while obligations outstanding |
+| FR-CLT-007 | Should | Substitution and reuse | substitute, cross-collateral | /collateral/{id} | test_origination | done |  |
+| FR-CLT-008 | Must | Collateral history | asset history + audit | /collateral/{id} | test_origination | done |  |
+| FR-CLT-009 | Must | Guarantors | /guarantors, /loan-applications/{id}/guarantors | /collateral (Guarantors tab) | test_origination | done | ID number encrypted and masked |
+| FR-CLT-010 | Should | Guarantee release | POST /guarantee-links/{id}/release | /collateral (Guarantors tab) | test_origination | done |  |
 | FR-DISB-001 | Must | Disbursement request | - | - | - | todo | Later phase |
 | FR-DISB-002 | Must | Pre-disbursement checks | - | - | - | todo | Later phase |
 | FR-DISB-003 | Must | Disbursement authorisation | - | - | - | todo | Later phase |

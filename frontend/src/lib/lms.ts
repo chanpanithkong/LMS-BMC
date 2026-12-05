@@ -1,0 +1,143 @@
+// Shared LMS helpers: dates (DD/MM/YYYY, FR-ORG-008), money by currency, enums used by several pages.
+import { ApiError } from "@/lib/api";
+
+export function fmtDate(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = iso.slice(0, 10).split("-");
+  return d.length === 3 ? `${d[2]}/${d[1]}/${d[0]}` : iso;
+}
+
+export function fmtDateTime(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const tz = d.toLocaleString("en-GB", { timeZone: "Asia/Phnom_Penh", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  return tz.replace(",", "");
+}
+
+/** Amounts arrive as decimal strings from the API; never re-calculated here. */
+export function fmtMoney(amount: string | number | null | undefined, currency: string = "USD"): string {
+  if (amount === null || amount === undefined || amount === "") return "—";
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return String(amount);
+  if (currency === "KHR") return `៛${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(n)}`;
+  return `$${new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)}`;
+}
+
+export function errorText(e: unknown): string {
+  if (e instanceof ApiError) {
+    const det = e.details;
+    if (Array.isArray(det) && det.length) {
+      const lines = det.map((d: { message?: string; field?: string }) => d?.message).filter(Boolean);
+      if (lines.length) return `${e.message}: ${lines.join("; ")}`;
+    }
+    return e.message;
+  }
+  return e instanceof Error ? e.message : String(e);
+}
+
+export const BORROWER_STATUSES = ["PROSPECT", "ACTIVE", "INACTIVE", "BLACKLISTED", "DECEASED"] as const;
+export const ID_TYPES = ["NATIONAL_ID", "PASSPORT", "FAMILY_BOOK", "RESIDENCE_BOOK", "DRIVING_LICENCE", "OTHER"] as const;
+export const ID_TYPE_LABEL: Record<string, string> = {
+  NATIONAL_ID: "Khmer national ID card",
+  PASSPORT: "Passport",
+  FAMILY_BOOK: "Family book",
+  RESIDENCE_BOOK: "Residence book",
+  DRIVING_LICENCE: "Driving licence",
+  OTHER: "Other document",
+};
+export const ADDRESS_PARTS = [
+  ["house", "House no."],
+  ["street", "Street"],
+  ["village", "Village (Phum)"],
+  ["commune", "Commune / Sangkat"],
+  ["district", "District / Khan"],
+  ["province", "Province / City"],
+] as const;
+
+export function addressLine(a: Record<string, string> | undefined, lang: "en" | "km"): string {
+  if (!a) return "—";
+  const parts = ADDRESS_PARTS.map(([k]) => (lang === "km" && a[`${k}_km`]) || a[k]).filter(Boolean);
+  return parts.length ? parts.join(", ") : "—";
+}
+
+export const FREQUENCIES = ["WEEKLY", "BIWEEKLY", "MONTHLY", "QUARTERLY", "AT_MATURITY"] as const;
+export const AMORTISATIONS = ["EQUAL_INSTALLMENT", "EQUAL_PRINCIPAL", "INTEREST_ONLY", "BULLET"] as const;
+export const INTEREST_METHODS = ["REDUCING", "FLAT", "SIMPLE"] as const;
+export const DAY_COUNTS = ["30/360", "ACT/365", "ACT/366", "ACT/ACT"] as const;
+export const GRACE_TYPES = ["NONE", "PRINCIPAL", "FULL_CAPITALISED"] as const;
+export const PRODUCT_TYPES = ["PERSONAL", "BUSINESS", "EMPLOYEE", "SECURED", "UNSECURED", "INSTALLMENT", "BULLET", "PAWN_BACKED"] as const;
+
+export const LABELS: Record<string, string> = {
+  REDUCING: "Reducing balance",
+  FLAT: "Flat rate",
+  SIMPLE: "Simple interest",
+  EQUAL_INSTALLMENT: "Equal installments",
+  EQUAL_PRINCIPAL: "Equal principal",
+  INTEREST_ONLY: "Interest only",
+  BULLET: "Bullet",
+  WEEKLY: "Weekly",
+  BIWEEKLY: "Every two weeks",
+  MONTHLY: "Monthly",
+  QUARTERLY: "Quarterly",
+  AT_MATURITY: "At maturity",
+  NONE: "None",
+  PRINCIPAL: "Principal grace",
+  FULL_CAPITALISED: "Full grace, interest capitalised",
+  "30/360": "30/360",
+  "ACT/365": "Actual/365",
+  "ACT/366": "Actual/366",
+  "ACT/ACT": "Actual/actual",
+  INDIVIDUAL: "Individual",
+  BUSINESS: "Business",
+};
+
+/** Tones for LMS statuses on top of the template's statusTone(). */
+export function lmsTone(status: string): "slate" | "blue" | "emerald" | "amber" | "rose" | "indigo" {
+  const s = status.toUpperCase();
+  if (["ACTIVE", "CONFIRMED", "RESOLVED", "APPROVED", "ACCEPTED", "EXECUTED", "PASS", "VERIFIED", "FULFILLED", "PLEDGED", "IN_CUSTODY"].includes(s)) return "emerald";
+  if (["PROSPECT", "DRAFT", "SUBMITTED", "GENERATED", "REGISTERED", "PROPOSED"].includes(s)) return "blue";
+  if (["UNDER_REVIEW", "PENDING_CREDIT_ASSESSMENT", "UNDER_VERIFICATION"].includes(s)) return "indigo";
+  if (["PENDING", "PENDING_APPROVAL", "OPEN", "PENDING_OWNER_APPROVAL", "PENDING_DOCUMENTS", "PENDING_ACCEPTANCE", "ESCALATED", "WARN", "RELEASE_AUTHORISED"].includes(s)) return "amber";
+  if (["BLACKLISTED", "REJECTED", "RETIRED", "DECEASED", "LOCKED", "CANCELLED", "FAIL", "FAILED"].includes(s)) return "rose";
+  if (["SUPERSEDED", "INACTIVE", "WITHDRAWN", "EXPIRED", "RELEASED", "SUBSTITUTED", "WAIVED"].includes(s)) return "slate";
+  return "slate";
+}
+
+export const APPLICATION_STATUSES = [
+  "DRAFT", "SUBMITTED", "UNDER_REVIEW", "PENDING_DOCUMENTS", "PENDING_CREDIT_ASSESSMENT", "PENDING_APPROVAL",
+  "APPROVED", "REJECTED", "WITHDRAWN", "EXPIRED",
+] as const;
+export const COLLATERAL_TYPES = ["LAND_TITLE", "VEHICLE", "MOTORCYCLE", "JEWELLERY", "EQUIPMENT", "DEPOSIT", "OTHER"] as const;
+export const VALUATION_METHODS = ["MARKET_COMPARISON", "PURCHASE_PRICE", "APPRAISER_REPORT", "WEIGHT_PURITY"] as const;
+export const GENERATED_DOC_TYPES = [
+  "LOAN_AGREEMENT", "REPAYMENT_SCHEDULE", "DISBURSEMENT_AUTHORISATION", "BORROWER_ACKNOWLEDGEMENT", "COLLATERAL_RECEIPT",
+  "GUARANTOR_AGREEMENT",
+] as const;
+
+/** English labels for workflow codes; Khmer comes from km.json through tr(). */
+export const STATUS_LABEL: Record<string, string> = {
+  DRAFT: "Draft", SUBMITTED: "Submitted", UNDER_REVIEW: "Under review", PENDING_DOCUMENTS: "Pending documents",
+  PENDING_CREDIT_ASSESSMENT: "Pending credit assessment", PENDING_APPROVAL: "Pending approval", APPROVED: "Approved",
+  REJECTED: "Rejected", WITHDRAWN: "Withdrawn", EXPIRED: "Expired", ESCALATED: "Escalated",
+  PENDING_ACCEPTANCE: "Pending acceptance", ACCEPTED: "Accepted", CANCELLED: "Cancelled", PENDING_DISBURSEMENT: "Pending disbursement",
+  GENERATED: "Generated", SUPERSEDED: "Superseded", EXECUTED: "Executed", RETIRED: "Retired",
+  REGISTERED: "Registered", UNDER_VERIFICATION: "Under verification", PLEDGED: "Pledged", IN_CUSTODY: "In custody",
+  RELEASE_AUTHORISED: "Release authorised", RELEASED: "Released", SUBSTITUTED: "Substituted", PROPOSED: "Proposed",
+  ACTIVE: "Active", OPEN: "Open", FULFILLED: "Fulfilled", WAIVED: "Waived", PENDING: "Pending", PASS: "Pass", WARN: "Warning",
+  FAIL: "Fail", VERIFIED: "Verified", FAILED: "Failed",
+  LOAN_AGREEMENT: "Loan agreement", REPAYMENT_SCHEDULE: "Repayment schedule", DISBURSEMENT_AUTHORISATION: "Disbursement authorisation",
+  BORROWER_ACKNOWLEDGEMENT: "Borrower acknowledgement", COLLATERAL_RECEIPT: "Collateral receipt", GUARANTOR_AGREEMENT: "Guarantor agreement",
+  LAND_TITLE: "Land title", VEHICLE: "Vehicle", MOTORCYCLE: "Motorcycle", JEWELLERY: "Jewellery", EQUIPMENT: "Equipment",
+  DEPOSIT: "Deposit", OTHER: "Other",
+  MARKET_COMPARISON: "Market comparison", PURCHASE_PRICE: "Purchase price", APPRAISER_REPORT: "Appraiser report",
+  WEIGHT_PURITY: "Weight and purity",
+  APPROVE: "Approve", CONDITIONAL_APPROVE: "Approve with conditions", REJECT: "Reject", ESCALATE: "Escalate",
+  APPROVE_WITH_CONDITIONS: "Approve with conditions", PRE_DISBURSEMENT: "Before disbursement", POST_DISBURSEMENT: "After disbursement",
+  EN: "English", KM: "Khmer", BILINGUAL: "Bilingual", WET: "Wet signature", ELECTRONIC: "Electronic acknowledgement",
+  FULL: "Full", LIMITED: "Limited",
+};
+
+export function statusLabel(code?: string | null): string {
+  if (!code) return "—";
+  return STATUS_LABEL[code] ?? LABELS[code] ?? code.charAt(0) + code.slice(1).toLowerCase().replaceAll("_", " ");
+}

@@ -23,6 +23,13 @@ BUSINESS_MODULES: List[str] = [
     "documents",   # FIL — document library, versions, access log
     "products",    # PRD — loan product versions and approval
     "calculator",  # CALC — stateless schedule preview
+    "applications",  # APP — loan applications; approve = waive documents, run expiry
+    "assessments",   # CRA — analyst assessment and recommendation
+    "approvals",     # CRA — credit decisions within personal limits (FR-CRA-007)
+    "exceptions",    # CRA — policy exception authority (FR-CRA-010)
+    "loans",         # LOAN/AGR — loan accounts, agreements, acceptance
+    "collateral",    # CLT — collateral and guarantors
+    "templates",     # AGR — document templates (maker-checker)
     # __BUSINESS_MODULES__
 ]
 
@@ -58,30 +65,30 @@ DEFAULT_RBAC_MATRIX: Dict[str, Dict[str, str]] = {
     "SYSADMIN": {"dashboard": _V, "users": "V,C,U,D", "roles": "V,U", "settings": "V,U", "notifications": "V,U",
                  "reports": _V, "audit": "V,E"},
     # Users ○ approve (financial grants); products ● approve; borrowers ●; reports/audit ●.
-    "OWNER": {"dashboard": "V,E", "users": "V,A", "roles": "V,A", "settings": "V,U,A", "notifications": "V,U",
+    "OWNER": {"applications": "V,E", "assessments": "V", "approvals": "V,A,J", "exceptions": "V,A,J", "loans": "V,X,E", "collateral": "V,A,E", "templates": "V,C,U,A", "dashboard": "V,E", "users": "V,A", "roles": "V,A", "settings": "V,U,A", "notifications": "V,U",
               "reports": "V,E", "audit": "V,E", "borrowers": "V,C,U,A,E", "documents": "V,C,U,E",
               "products": "V,C,U,A,J,X,E", "calculator": _V},
     # Products ○ propose; borrowers ● incl. duplicate confirmation (FR-BOR-008); audit ○ branch.
-    "BRMGR": {"dashboard": _V, "settings": _V, "notifications": "V,U", "reports": "V,E", "audit": _V,
+    "BRMGR": {"applications": "V,U,P,A,E", "assessments": "V", "approvals": "V,A,J", "loans": "V,U,X,E", "collateral": "V,A", "templates": "V,C,U,A", "dashboard": _V, "settings": _V, "notifications": "V,U", "reports": "V,E", "audit": _V,
               "borrowers": "V,C,U,A,E", "documents": "V,C,U", "products": "V,C,U", "calculator": _V},
-    "LOANOFF": {"dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": "V,C,U",
+    "LOANOFF": {"applications": "V,C,U,X", "loans": "V,U", "collateral": "V,C,U", "templates": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": "V,C,U",
                 "documents": "V,C,U", "products": _V, "calculator": _V},
     # Borrowers ○ view (no full ID); products ○ propose.
-    "CRANALYST": {"dashboard": _V, "notifications": "V,U", "reports": "V,E", "borrowers": _V, "documents": _V,
+    "CRANALYST": {"applications": "V,P", "assessments": "V,C,U,P", "loans": "V", "collateral": "V", "dashboard": _V, "notifications": "V,U", "reports": "V,E", "borrowers": _V, "documents": _V,
                   "products": "V,C,U", "calculator": _V},
     # Products ○ approve within limit.
-    "CREDAPPR": {"dashboard": _V, "notifications": "V,U", "reports": "V,E", "borrowers": _V, "documents": _V,
+    "CREDAPPR": {"applications": "V", "assessments": "V", "approvals": "V,A,J", "loans": "V", "collateral": "V,A", "dashboard": _V, "notifications": "V,U", "reports": "V,E", "borrowers": _V, "documents": _V,
                  "products": "V,A,J", "calculator": _V},
     # Borrowers ○ basic: no documents, no full identification (AT-BOR-02).
-    "CASHIER": {"dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "calculator": _V},
+    "CASHIER": {"loans": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "calculator": _V},
     # Currencies and exchange rates (FR-ORG-003/004); products ○ accounting view.
-    "ACCT": {"dashboard": _V, "settings": "V,U", "notifications": "V,U", "reports": "V,E", "borrowers": _V,
+    "ACCT": {"loans": "V", "dashboard": _V, "settings": "V,U", "notifications": "V,U", "reports": "V,E", "borrowers": _V,
              "products": _V, "calculator": _V},
-    "COLLOFF": {"dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V},
-    "CLTOFF": {"dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "documents": "V,C"},
-    "AUDITOR": {"dashboard": _V, "users": _V, "roles": _V, "settings": _V, "notifications": "V,U",
+    "COLLOFF": {"loans": "V", "collateral": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V},
+    "CLTOFF": {"applications": "V", "loans": "V", "collateral": "V,C,U,P", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "documents": "V,C"},
+    "AUDITOR": {"applications": "V", "assessments": "V", "approvals": "V", "exceptions": "V", "loans": "V", "collateral": "V", "templates": "V", "dashboard": _V, "users": _V, "roles": _V, "settings": _V, "notifications": "V,U",
                 "reports": "V,E", "audit": "V,E", "borrowers": _V, "documents": _V, "products": _V, "calculator": _V},
-    "READONLY": {"dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "products": _V},
+    "READONLY": {"applications": "V", "loans": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "products": _V},
 }
 
 

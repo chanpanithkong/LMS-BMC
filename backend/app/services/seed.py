@@ -161,6 +161,7 @@ async def seed_initial_data(db: AsyncSession) -> None:
     await seed_document_categories(db)
     await seed_borrowers(db, branches, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
     await seed_products(db, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
+    await seed_templates(db, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
     # __SEED_MASTER_DATA__  (call module seed functions here, e.g. await seed_customers(db))
     await db.commit()
 
@@ -313,4 +314,74 @@ async def seed_products(db: AsyncSession, users: dict) -> None:
                                                  created_by=maker.id if maker else None, submitted_by=maker.id if maker else None,
                                                  submitted_at=now, **_pv(default_rate=Decimal("20"))))
         db.add(p)
+    await db.flush()
+
+
+# FR-AGR-002: approved starting templates (maker brmgr, checker owner). Edited copies become new versions.
+TEMPLATE_BODIES = {
+    "LOAN_AGREEMENT": (
+        "1. {{company_name}} ({{branch_name}}) lends {{borrower_name}} the principal of {{principal}} {{currency}}.\n"
+        "2. Interest is {{rate}} % {{rate_unit}}, {{interest_method}}, repaid in {{installment_count}} {{frequency}} "
+        "installments of {{installment}} {{currency}} (last installment {{last_installment}}), the first on {{first_due_date}} "
+        "and the last on {{maturity_date}}.\n"
+        "3. Total interest {{total_interest}} {{currency}}; total repayment {{total_repayment}} {{currency}}. Fees: {{fees}}.\n"
+        "4. Late payment: {{penalty}}.\n5. Security: {{collateral}}. Guarantors: {{guarantors}}.\n"
+        "6. Conditions: {{conditions}}.\n"
+        "7. The borrower confirms the terms were explained in a language they understand and that they received a copy.",
+        "១. {{company_name}} ({{branch_name}}) ផ្តល់ប្រាក់កម្ចីដល់ {{borrower_name_km}} ចំនួន {{principal}} {{currency}}។\n"
+        "២. អត្រាការប្រាក់ {{rate}} % ({{interest_method_km}}) សងចំនួន {{installment_count}} ដង ({{frequency_km}}) "
+        "ក្នុងមួយដង {{installment}} {{currency}} ចាប់ពី {{first_due_date}} ដល់ {{maturity_date}}។\n"
+        "៣. ការប្រាក់សរុប {{total_interest}} {{currency}}; ប្រាក់ត្រូវសងសរុប {{total_repayment}} {{currency}}។\n"
+        "៤. ការពិន័យយឺតយ៉ាវ៖ {{penalty}}។\n៥. ទ្រព្យធានា៖ {{collateral}}។ អ្នកធានា៖ {{guarantors}}។\n"
+        "៦. លក្ខខណ្ឌ៖ {{conditions}}។\n៧. អ្នកខ្ចីបញ្ជាក់ថាបានទទួលការពន្យល់លក្ខខណ្ឌជាភាសាដែលខ្លួនយល់ និងបានទទួលច្បាប់ចម្លង។",
+    ),
+    "REPAYMENT_SCHEDULE": (
+        "Repayment schedule for account {{account_no}}: {{installment_count}} installments, total {{total_repayment}} {{currency}}.",
+        "តារាងសងប្រាក់សម្រាប់គណនី {{account_no}}៖ {{installment_count}} ដង សរុប {{total_repayment}} {{currency}}។",
+    ),
+    "DISBURSEMENT_AUTHORISATION": (
+        "Authorise disbursement of {{principal}} {{currency}} on account {{account_no}} to {{borrower_name}} "
+        "on {{disbursement_date}}, after all pre-disbursement conditions are met: {{conditions}}.",
+        "អនុញ្ញាតបញ្ចេញប្រាក់ {{principal}} {{currency}} លើគណនី {{account_no}} ជូន {{borrower_name_km}} "
+        "នៅថ្ងៃ {{disbursement_date}} បន្ទាប់ពីលក្ខខណ្ឌទាំងអស់បានបំពេញ៖ {{conditions}}។",
+    ),
+    "BORROWER_ACKNOWLEDGEMENT": (
+        "I, {{borrower_name}}, acknowledge that I received and understood the loan terms, the repayment schedule "
+        "and the total cost of {{total_repayment}} {{currency}}, and that I may ask {{company_name}} about any fee.",
+        "ខ្ញុំ {{borrower_name_km}} ទទួលស្គាល់ថាបានទទួល និងយល់អំពីលក្ខខណ្ឌកម្ចី តារាងសងប្រាក់ "
+        "និងថ្លៃសរុប {{total_repayment}} {{currency}}។",
+    ),
+    "COLLATERAL_RECEIPT": (
+        "{{company_name}} ({{branch_name}}) received the following collateral for account {{account_no}}: {{collateral}}. "
+        "It will be returned on settlement of all obligations.",
+        "{{company_name}} ({{branch_name}}) បានទទួលទ្រព្យធានាសម្រាប់គណនី {{account_no}}៖ {{collateral}}។ "
+        "នឹងប្រគល់វិញនៅពេលទូទាត់កាតព្វកិច្ចទាំងអស់។",
+    ),
+    "GUARANTOR_AGREEMENT": (
+        "The guarantor(s) {{guarantors}} guarantee repayment by {{borrower_name}} of loan {{account_no}} "
+        "({{principal}} {{currency}}) under the terms of the loan agreement.",
+        "អ្នកធានា {{guarantors}} ធានាការសងប្រាក់របស់ {{borrower_name_km}} សម្រាប់កម្ចី {{account_no}} "
+        "({{principal}} {{currency}}) តាមលក្ខខណ្ឌកិច្ចសន្យាខ្ចីប្រាក់។",
+    ),
+}
+
+
+async def seed_templates(db: AsyncSession, users: dict) -> None:
+    from datetime import datetime, timezone
+
+    from app.models.origination import DocumentTemplate
+    from app.services.agreements import TITLES
+
+    if (await db.execute(select(DocumentTemplate).limit(1))).scalar_one_or_none():
+        return
+    maker, checker = users.get("brmgr"), users.get("owner")
+    now = datetime.now(timezone.utc)
+    for doc_type, (en, km) in TEMPLATE_BODIES.items():
+        t_en, t_km = TITLES[doc_type]
+        for lang in ("EN", "KM", "BILINGUAL"):
+            db.add(DocumentTemplate(doc_type=doc_type, language=lang, version_no=1, title_en=t_en, title_km=t_km,
+                                    body_en=en if lang != "KM" else "", body_km=km if lang != "EN" else "",
+                                    status="APPROVED", created_by=maker.id if maker else None,
+                                    submitted_by=maker.id if maker else None, approved_by=checker.id if checker else None,
+                                    approved_at=now))
     await db.flush()

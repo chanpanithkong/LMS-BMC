@@ -54,7 +54,19 @@ Seed data: branches PP1, SRP, BTB, KCM; USD/KHR rates; KH-DEFAULT holiday calend
 7 sample borrowers (C-00001 … C-00007); products PL, BL, MKT, AGR (PL has v2 waiting for approval).
 
 ## Delivered so far
-Phases 1–2 of the SRS: see `docs/BUILD_PLAN.md`. Pages: Borrowers, Documents, Loan Products, Loan Calculator,
-Users & Roles, Organisation, Audit Log, Notifications, Settings. Backend tests: `pytest -q` (50 passing, including SRS
-schedule examples E1–E14).
+Phases 1–3 of the SRS: see `docs/BUILD_PLAN.md`. Pages: Borrowers, Documents, Loan Applications, Approvals, Loans,
+Collateral & Guarantors, Document Templates, Loan Products, Loan Calculator, Users & Roles, Organisation, Audit Log,
+Notifications, Settings. Backend tests: `pytest -q` (67 passing, including SRS schedule examples E1–E14 and the
+phase 3 acceptance tests AT-APP, AT-CRA, AT-AGR, AT-CLT).
+
+Phase 3 notes:
+- Seed adds approved v1 document templates (EN, KM and bilingual) for the loan agreement, repayment schedule,
+  guarantor agreement, collateral pledge, disclosure and acceptance acknowledgement. New versions need a second user
+  to approve them (`/templates`).
+- Agreement PDFs use fpdf2 with HarfBuzz (`uharfbuzz`) for Khmer shaping and the Noto Sans Khmer font
+  (`fonts-noto-core` in the Docker image; on Windows the built-in Khmer UI font is used, or drop
+  `NotoSansKhmer-Regular.ttf` into `backend/app/assets/`).
+- Approval limits come from each user's `approval_limit_usd` / `approval_limit_khr` and the product approval matrix.
+- `POST /api/v1/loan-applications/run-expiry` expires idle files; the daily scheduler arrives with phase 4 end of day.
+- Disbursement is phase 4. The credit bureau is not connected, so the credit history panel shows internal data only.
 <!-- __SEED_ACCOUNTS__ -->

@@ -1,0 +1,81 @@
+// Navigation config — the ONLY file to edit when adding modules to the sidebar.
+// Generated/maintained from the SRS "Screen Inventory and Application Sitemap" (Section 14.3)
+// and "Navigation group" table. Labels are English source strings; Khmer comes from
+// lib/locales/km.json via tr(). `module` must match a key in backend app/core/rbac.py MODULES.
+import type { LucideIcon } from "lucide-react";
+import { LayoutDashboard, Users, ShieldCheck, Bell, Settings, ScrollText, UserRound, FileText, Package, Calculator, Building, ClipboardList, Gavel, Landmark, Shield, FileStack } from "lucide-react";
+
+export interface NavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  module: string;
+}
+
+export interface NavGroup {
+  key: string;
+  label: string;
+  items: NavItem[];
+}
+
+export const NAV_GROUPS: NavGroup[] = [
+  {
+    key: "main",
+    label: "Main",
+    items: [{ href: "/", label: "Dashboard", icon: LayoutDashboard, module: "dashboard" }],
+  },
+  {
+    key: "customers",
+    label: "Customers",
+    items: [
+      { href: "/borrowers", label: "Borrowers", icon: UserRound, module: "borrowers" },
+      { href: "/documents", label: "Documents", icon: FileText, module: "documents" },
+    ],
+  },
+  {
+    key: "lending",
+    label: "Lending",
+    items: [
+      { href: "/applications", label: "Applications", icon: ClipboardList, module: "applications" },
+      { href: "/approvals", label: "Approvals", icon: Gavel, module: "approvals" },
+      { href: "/loans", label: "Loans", icon: Landmark, module: "loans" },
+      { href: "/collateral", label: "Collateral", icon: Shield, module: "collateral" },
+      { href: "/products", label: "Loan Products", icon: Package, module: "products" },
+      { href: "/calculator", label: "Loan Calculator", icon: Calculator, module: "calculator" },
+    ],
+  },
+  // __MODULE_NAV_GROUPS__  (insert one group per SRS navigation group here)
+  {
+    key: "admin",
+    label: "Administration",
+    items: [
+      { href: "/users", label: "Users & Roles", icon: Users, module: "users" },
+      { href: "/organisation", label: "Organisation", icon: Building, module: "settings" },
+      { href: "/templates", label: "Document Templates", icon: FileStack, module: "templates" },
+      { href: "/audit-logs", label: "Audit Log", icon: ScrollText, module: "audit" },
+      { href: "/notifications", label: "Notifications", icon: Bell, module: "notifications" },
+      { href: "/settings", label: "Settings", icon: Settings, module: "settings" },
+    ],
+  },
+];
+
+// Quick-create menu in the top bar. Pages open their create modal when `?create=1` is present.
+export const QUICK_ACTIONS: { href: string; label: string; module: string }[] = [
+  { href: "/borrowers?create=1", label: "Register Borrower", module: "borrowers" },
+  { href: "/applications?create=1", label: "New application", module: "applications" },
+  { href: "/collateral?create=1", label: "Register collateral", module: "collateral" },
+  { href: "/products?create=1", label: "New product", module: "products" },
+  { href: "/users?create=1", label: "New User", module: "users" },
+];
+
+// Global search (Ctrl+K): a query starting with a document prefix jumps to that list page.
+export const SEARCH_PREFIX_ROUTES: { prefix: string; href: string }[] = [
+  { prefix: "C-", href: "/borrowers" },
+  { prefix: "APP-", href: "/applications" },
+  { prefix: "CL-", href: "/collateral" },
+  { prefix: "L-", href: "/loans" },
+];
+// Fallback list page for free-text searches.
+export const SEARCH_FALLBACK_ROUTE = "/borrowers";
+
+export const ROLE_BADGE_ICON = ShieldCheck;

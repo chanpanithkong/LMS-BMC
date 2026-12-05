@@ -53,6 +53,17 @@ async def _entity_branch(db: AsyncSession, entity_type: str, entity_id: uuid.UUI
             raise not_found("Borrower")
         ensure_in_scope(user, b.branch_id, "Borrower")
         return b.branch_id
+    from app.models.collateral import CollateralAsset, Guarantor
+    from app.models.origination import Loan, LoanApplication
+    models = {"APPLICATION": (LoanApplication, "Application"), "LOAN": (Loan, "Loan"),
+              "COLLATERAL": (CollateralAsset, "Collateral"), "GUARANTOR": (Guarantor, "Guarantor")}
+    if entity_type in models:
+        model, label = models[entity_type]
+        obj = (await db.execute(select(model).where(model.id == entity_id))).scalar_one_or_none()
+        if not obj:
+            raise not_found(label)
+        ensure_in_scope(user, obj.branch_id, label)
+        return obj.branch_id
     raise unprocessable("ERR_VALIDATION_FAILED", f"Unsupported entity type {entity_type}")
 
 
