@@ -1,0 +1,316 @@
+"""Idempotent seed: roles, permissions, branch, settings, demo users.
+
+Extend with the SRS "Sample dataset" appendix (master data + a few transactions) so that
+the demo and the acceptance tests have realistic records. Every function must be safe
+to run on every start-up (check before insert).
+"""
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.rbac import DEFAULT_RBAC_MATRIX, MODULES, ROLE_DEFINITIONS, parse_flags
+from app.core.security import hash_password
+from datetime import date
+from decimal import Decimal
+
+from app.models.auth import Branch, Role, RolePermission, SystemSetting, User
+from app.models.org import Currency, ExchangeRate, Holiday, HolidayCalendar
+
+# Users placed in a non-head-office branch (others sit in PP1). loanoff2 tests branch scope (AT-AUTH-01).
+USER_BRANCH = {"loanoff2": "SRP"}
+# FR-AUTH-006: demo approval limits (USD, KHR)
+USER_LIMITS = {"owner": ("1000000", "4000000000"), "credappr": ("10000", "40000000"), "brmgr": ("3000", "12000000")}
+
+BRANCHES = [
+    ("PP1", "Phnom Penh Head Office", "ការិយាល័យកណ្តាលភ្នំពេញ", "No. 12, St. 271, Sangkat Tuol Tumpung 2, Khan Chamkar Mon, Phnom Penh", "Dara Sok", 3),
+    ("SRP", "Siem Reap Branch", "សាខាសៀមរាប", "Sivatha Blvd, Sangkat Svay Dangkum, Siem Reap", "Chenda Kong", 2),
+    ("BTB", "Battambang Branch", "សាខាបាត់ដំបង", "St. 3, Sangkat Svay Por, Battambang", "Sambath Long", 1),
+    ("KCM", "Kampong Cham Branch", "សាខាកំពង់ចាម", "Preah Bat Sihanouk St., Sangkat Kampong Cham", "Rotha Seng", 1),
+]
+
+# Demonstration public holidays. In production these are entered each year from the official
+# announcement (FR-ORG-005); 2028 is deliberately left unconfirmed to show HOLIDAY_CALENDAR_MISSING.
+HOLIDAYS = [
+    ("2026-01-01", "International New Year Day", "ទិវាចូលឆ្នាំសកល"),
+    ("2026-01-07", "Victory over Genocide Day", "ទិវាជ័យជម្នះលើរបបប្រល័យពូជសាសន៍"),
+    ("2026-03-08", "International Women's Day", "ទិវានារីអន្តរជាតិ"),
+    ("2026-04-14", "Khmer New Year", "ពិធីបុណ្យចូលឆ្នាំខ្មែរ"),
+    ("2026-04-15", "Khmer New Year", "ពិធីបុណ្យចូលឆ្នាំខ្មែរ"),
+    ("2026-04-16", "Khmer New Year", "ពិធីបុណ្យចូលឆ្នាំខ្មែរ"),
+    ("2026-05-01", "International Labour Day", "ទិវាពលកម្មអន្តរជាតិ"),
+    ("2026-05-14", "King's Birthday", "ព្រះរាជពិធីបុណ្យចម្រើនព្រះជន្ម"),
+    ("2026-06-18", "Queen Mother's Birthday", "ព្រះរាជពិធីបុណ្យចម្រើនព្រះជន្មព្រះមហាក្សត្រី"),
+    ("2026-09-24", "Constitution Day", "ទិវាប្រកាសរដ្ឋធម្មនុញ្ញ"),
+    ("2026-10-10", "Pchum Ben", "ពិធីបុណ្យភ្ជុំបិណ្ឌ"),
+    ("2026-10-11", "Pchum Ben", "ពិធីបុណ្យភ្ជុំបិណ្ឌ"),
+    ("2026-10-12", "Pchum Ben", "ពិធីបុណ្យភ្ជុំបិណ្ឌ"),
+    ("2026-10-29", "Coronation Day", "ព្រះរាជពិធីគ្រងព្រះបរមរាជសម្បត្តិ"),
+    ("2026-11-09", "Independence Day", "ទិវាបុណ្យឯករាជ្យជាតិ"),
+    ("2026-11-23", "Water Festival", "ព្រះរាជពិធីបុណ្យអុំទូក"),
+    ("2026-11-24", "Water Festival", "ព្រះរាជពិធីបុណ្យអុំទូក"),
+    ("2026-11-25", "Water Festival", "ព្រះរាជពិធីបុណ្យអុំទូក"),
+    ("2027-01-01", "International New Year Day", "ទិវាចូលឆ្នាំសកល"),
+    ("2027-01-07", "Victory over Genocide Day", "ទិវាជ័យជម្នះលើរបបប្រល័យពូជសាសន៍"),
+    ("2027-03-08", "International Women's Day", "ទិវានារីអន្តរជាតិ"),
+    ("2027-04-14", "Khmer New Year", "ពិធីបុណ្យចូលឆ្នាំខ្មែរ"),
+    ("2027-04-15", "Khmer New Year", "ពិធីបុណ្យចូលឆ្នាំខ្មែរ"),
+    ("2027-04-16", "Khmer New Year", "ពិធីបុណ្យចូលឆ្នាំខ្មែរ"),
+    ("2027-05-01", "International Labour Day", "ទិវាពលកម្មអន្តរជាតិ"),
+    ("2027-05-14", "King's Birthday", "ព្រះរាជពិធីបុណ្យចម្រើនព្រះជន្ម"),
+    ("2027-06-18", "Queen Mother's Birthday", "ព្រះរាជពិធីបុណ្យចម្រើនព្រះជន្មព្រះមហាក្សត្រី"),
+    ("2027-09-24", "Constitution Day", "ទិវាប្រកាសរដ្ឋធម្មនុញ្ញ"),
+    ("2027-10-29", "Coronation Day", "ព្រះរាជពិធីគ្រងព្រះបរមរាជសម្បត្តិ"),
+    ("2027-11-09", "Independence Day", "ទិវាបុណ្យឯករាជ្យជាតិ"),
+]
+
+
+async def seed_org(db: AsyncSession) -> dict[str, Branch]:
+    branches = {b.code: b for b in (await db.execute(select(Branch))).scalars().all()}
+    for code, name_en, name_km, address, manager, cash_points in BRANCHES:
+        if code not in branches:
+            b = Branch(code=code, name_en=name_en, name_km=name_km, address=address, phone="023000000",
+                       manager_name=manager, cash_points=cash_points)
+            db.add(b)
+            branches[code] = b
+    await db.flush()
+    if not (await db.execute(select(Currency).limit(1))).scalar_one_or_none():
+        db.add(Currency(code="USD", name_en="US Dollar", name_km="ដុល្លារអាមេរិក", symbol="$", decimals=2))
+        db.add(Currency(code="KHR", name_en="Cambodian Riel", name_km="ប្រាក់រៀល", symbol="៛", decimals=0))
+    if not (await db.execute(select(ExchangeRate).limit(1))).scalar_one_or_none():
+        db.add(ExchangeRate(from_currency="USD", to_currency="KHR", rate=Decimal("4050"), effective_date=date(2026, 1, 1),
+                            source="National Bank of Cambodia (demo)"))
+        db.add(ExchangeRate(from_currency="USD", to_currency="KHR", rate=Decimal("4020"), effective_date=date(2026, 11, 2),
+                            source="National Bank of Cambodia (demo)"))
+    if not (await db.execute(select(HolidayCalendar).limit(1))).scalar_one_or_none():
+        cal = HolidayCalendar(code="KH-DEFAULT", name_en="Cambodia public holidays", name_km="ថ្ងៃឈប់សម្រាកសាធារណៈកម្ពុជា",
+                              weekend_days=[6, 7], confirmed_years=[2026, 2027])
+        db.add(cal)
+        await db.flush()
+        for d, en, km in HOLIDAYS:
+            db.add(Holiday(calendar_id=cal.id, holiday_date=date.fromisoformat(d), name_en=en, name_km=km))
+    await db.flush()
+    return branches
+
+# (username, password, role_code, full_name_en, full_name_km, email)
+# Keep in sync with DEMO_ACCOUNTS in frontend/src/app/login/page.tsx and README.md.
+SEED_USERS = [
+    ("admin", "Admin@2026!", "SUPER_ADMIN", "Installation Administrator", "អ្នកគ្រប់គ្រងការដំឡើង", "admin@example.com"),
+    ("sysadmin", "Sysadmin@2026!", "SYSADMIN", "Sokha Chan", "ចាន់ សុខា", "sysadmin@example.com"),
+    ("owner", "Owner@2026!", "OWNER", "Vannak Kim", "គីម វណ្ណៈ", "owner@example.com"),
+    ("brmgr", "Brmgr@2026!", "BRMGR", "Dara Sok", "សុខ ដារា", "brmgr@example.com"),
+    ("loanoff", "Loanoff@2026!", "LOANOFF", "Sreymom Heng", "ហេង ស្រីមុំ", "loanoff@example.com"),
+    ("cranalyst", "Cranalyst@2026!", "CRANALYST", "Pisey Lim", "លឹម ពិសី", "cranalyst@example.com"),
+    ("credappr", "Credappr@2026!", "CREDAPPR", "Rithy Meas", "មាស ឫទ្ធី", "credappr@example.com"),
+    ("cashier", "Cashier@2026!", "CASHIER", "Chantha Ouk", "អ៊ុក ចន្ថា", "cashier@example.com"),
+    ("acct", "Acct@2026!", "ACCT", "Sophea Nhem", "ញ៉ែម សុភា", "acct@example.com"),
+    ("colloff", "Colloff@2026!", "COLLOFF", "Bunthoeun Pich", "ពេជ្រ ប៊ុនធឿន", "colloff@example.com"),
+    ("cltoff", "Cltoff@2026!", "CLTOFF", "Kosal Tep", "ទេព កុសល", "cltoff@example.com"),
+    ("auditor", "Auditor@2026!", "AUDITOR", "Malis Ros", "រស់ ម៉ាលិស", "auditor@example.com"),
+    ("readonly", "Readonly@2026!", "READONLY", "Nary Yim", "យឹម ណារី", "readonly@example.com"),
+    ("loanoff2", "Loanoff@2026!", "LOANOFF", "Visal Chea", "ជា វិសាល", "loanoff2@example.com"),
+    # __SEED_USERS__
+]
+
+
+async def sync_roles_and_permissions(db: AsyncSession) -> dict[str, Role]:
+    roles: dict[str, Role] = {r.code: r for r in (await db.execute(select(Role))).scalars().all()}
+    for code, (name_en, name_km, desc) in ROLE_DEFINITIONS.items():
+        if code not in roles:
+            role = Role(code=code, name_en=name_en, name_km=name_km, description=desc, is_system=True)
+            db.add(role)
+            await db.flush()
+            roles[code] = role
+    for code, role in roles.items():
+        existing = {
+            p.module for p in (await db.execute(select(RolePermission).where(RolePermission.role_id == role.id))).scalars().all()
+        }
+        matrix = DEFAULT_RBAC_MATRIX.get(code, {})
+        for mod in MODULES:
+            if mod not in existing:
+                db.add(RolePermission(role_id=role.id, module=mod, **parse_flags(matrix.get(mod, ""))))
+    await db.flush()
+    return roles
+
+
+async def seed_initial_data(db: AsyncSession) -> None:
+    roles = await sync_roles_and_permissions(db)
+
+    if (await db.execute(select(SystemSetting).limit(1))).scalar_one_or_none() is None:
+        db.add(SystemSetting())
+
+    branches = await seed_org(db)
+
+    existing_users = {u.username for u in (await db.execute(select(User))).scalars().all()}
+    for username, password, role_code, name_en, name_km, email in SEED_USERS:
+        if username in existing_users or role_code not in roles:
+            continue
+        db.add(
+            User(
+                username=username,
+                email=email,
+                password_hash=hash_password(password),
+                full_name_en=name_en,
+                full_name_km=name_km,
+                phone="012000000",
+                role_id=roles[role_code].id,
+                branch_id=branches[USER_BRANCH.get(username, "PP1")].id,
+                approval_limit_usd=Decimal(USER_LIMITS.get(username, ("0", "0"))[0]),
+                approval_limit_khr=Decimal(USER_LIMITS.get(username, ("0", "0"))[1]),
+            )
+        )
+
+    await seed_document_categories(db)
+    await seed_borrowers(db, branches, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
+    await seed_products(db, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
+    # __SEED_MASTER_DATA__  (call module seed functions here, e.g. await seed_customers(db))
+    await db.commit()
+
+
+DOCUMENT_CATEGORIES = [
+    ("ID", "Identification documents", "ឯកសារអត្តសញ្ញាណ", "RESTRICTED", 10),
+    ("PHOTO", "Photographs", "រូបថត", "CONFIDENTIAL", 10),
+    ("INCOME", "Income evidence", "ភស្តុតាងចំណូល", "CONFIDENTIAL", 10),
+    ("BUSINESS", "Business documents", "ឯកសារអាជីវកម្ម", "CONFIDENTIAL", 10),
+    ("AGREEMENT", "Agreements", "កិច្ចសន្យា", "CONFIDENTIAL", 10),
+    ("COLLATERAL", "Collateral documents", "ឯកសារទ្រព្យធានា", "CONFIDENTIAL", 10),
+    ("GUARANTOR", "Guarantor documents", "ឯកសារអ្នកធានា", "CONFIDENTIAL", 10),
+    ("PAYMENT", "Payment evidence", "ភស្តុតាងការទូទាត់", "INTERNAL", 10),
+    ("RESTRUCTURING", "Restructuring documents", "ឯកសាររៀបចំឡើងវិញ", "CONFIDENTIAL", 10),
+    ("CLOSURE", "Closure documents", "ឯកសារបិទគណនី", "INTERNAL", 10),
+]
+
+
+async def seed_document_categories(db: AsyncSession) -> None:
+    from app.models.documents import DocumentCategory
+
+    have = {c.code for c in (await db.execute(select(DocumentCategory))).scalars().all()}
+    for code, en, km, cls, years in DOCUMENT_CATEGORIES:
+        if code not in have:
+            db.add(DocumentCategory(code=code, name_en=en, name_km=km, classification=cls, retention_years=years))
+    await db.flush()
+
+
+# (type, branch, name_en, name_km, phone, id_type, id_number, dob, gender, occupation, address, extra)
+SAMPLE_BORROWERS = [
+    ("INDIVIDUAL", "PP1", "Sok Srey Leak", "សុខ ស្រីលក្ខណ៍", "012345678", "NATIONAL_ID", "010203040", "1988-04-12", "FEMALE",
+     "Market vendor", ("12", "St. 155", "Phum 3", "Tuol Tumpung 1", "Chamkar Mon", "Phnom Penh"), {}),
+    ("INDIVIDUAL", "PP1", "Chan Dara", "ចាន់ ដារ៉ា", "017888999", "NATIONAL_ID", "020304050", "1979-11-02", "MALE",
+     "Tuk-tuk driver", ("45", "St. 371", "Phum Prek Ta Kong", "Chak Angrae Leu", "Mean Chey", "Phnom Penh"), {}),
+    ("INDIVIDUAL", "PP1", "Keo Sophal", "កែវ សុផល", "093456123", "PASSPORT", "N01234567", "1992-07-21", "MALE",
+     "Teacher", ("8A", "St. 2004", "Phum Ou Baek K'am", "Kakab", "Pou Senchey", "Phnom Penh"), {"employer": "Hun Sen Kakab High School"}),
+    ("INDIVIDUAL", "SRP", "Ly Channary", "លី ចន្ណារី", "089765432", "NATIONAL_ID", "170506070", "1985-02-14", "FEMALE",
+     "Rice farmer", ("", "", "Phum Kirivorn", "Sla Kram", "Siem Reap", "Siem Reap"), {}),
+    ("INDIVIDUAL", "SRP", "Mao Vuthy", "ម៉ៅ វុទ្ធី", "092112233", "NATIONAL_ID", "170607080", "1990-09-30", "MALE",
+     "Tour guide", ("21", "Wat Bo Rd", "Phum Wat Bo", "Sala Kamreuk", "Siem Reap", "Siem Reap"), {}),
+    ("INDIVIDUAL", "BTB", "Phan Sreymao", "ផាន ស្រីម៉ៅ", "070445566", "NATIONAL_ID", "020708090", "1983-12-05", "FEMALE",
+     "Tailor", ("3", "St. 1", "Phum Prek Moha Tep", "Svay Por", "Battambang", "Battambang"), {}),
+    ("BUSINESS", "PP1", "Angkor Fresh Bakery Co., Ltd.", "ក្រុមហ៊ុន អង្គរ ហ្វ្រេស នំប៉័ង", "023998877", None, None, None, None,
+     None, ("88", "Monivong Blvd", "Phum 5", "Srah Chak", "Doun Penh", "Phnom Penh"),
+     {"registration_no": "00012345", "tax_id": "K001-901234567", "business_activity": "Bakery and café",
+      "trading_name": "Angkor Fresh"}),
+]
+
+
+async def seed_borrowers(db: AsyncSession, branches: dict, users: dict) -> None:
+    from app.core import crypto
+    from app.models.borrowers import Borrower, BorrowerContact, BorrowerIncome, BorrowerLiability
+    from app.services.common import next_document_number
+
+    if (await db.execute(select(Borrower).limit(1))).scalar_one_or_none():
+        return
+    officer = users.get("loanoff")
+    for i, (btype, br, en, km, phone, id_type, id_no, dob, gender, occ, addr, extra) in enumerate(SAMPLE_BORROWERS):
+        house, street, village, commune, district, province = addr
+        b = Borrower(
+            customer_code=await next_document_number(db, "CUSTOMER", prefix="C", with_year=False, pad=5),
+            borrower_type=btype, branch_id=branches[br].id, status="PROSPECT", name_en=en, name_km=km,
+            phone=phone, preferred_lang="km", occupation=occ,
+            date_of_birth=date.fromisoformat(dob) if dob else None, gender=gender,
+            address={k: v for k, v in dict(house=house, street=street, village=village, commune=commune,
+                                           district=district, province=province).items() if v},
+            created_by=officer.id if officer else None,
+            **extra,
+        )
+        if id_no:
+            norm = crypto.normalise_id(id_no)
+            b.id_type, b.id_number_enc, b.id_number_hash, b.id_last4 = id_type, crypto.encrypt(norm), crypto.search_hash(norm), norm[-4:]
+            b.id_issue_date, b.id_expiry_date = date(2021, 3, 1), date(2031, 3, 1)
+        if btype == "INDIVIDUAL":
+            b.incomes = [BorrowerIncome(source=occ or "Wages", amount=Decimal(str(450 + 75 * i)), currency="USD",
+                                        frequency="MONTHLY", evidence="Officer site visit")]
+            b.contacts = [BorrowerContact(kind="EMERGENCY", name="Family member", relationship_="Sibling", phone="011223344")]
+            if i % 2 == 0:
+                b.liabilities = [BorrowerLiability(lender="ABC Microfinance", outstanding=Decimal("800"),
+                                                   installment=Decimal("75"), currency="USD")]
+        else:
+            norm = crypto.normalise_id("010999888")
+            b.contacts = [BorrowerContact(kind="REPRESENTATIVE", name="Heng Bunna", relationship_="Director", phone="012777666",
+                                          position="Managing Director", id_last4=norm[-4:], id_number_enc=crypto.encrypt(norm))]
+            b.incomes = [BorrowerIncome(source="Net business profit", amount=Decimal("3200"), currency="USD", frequency="MONTHLY",
+                                        evidence="2025 financial statements")]
+        db.add(b)
+    await db.flush()
+
+
+def _pv(**kw):
+    base = dict(
+        limits={"USD": {"min": "100", "max": "5000"}, "KHR": {"min": "400000", "max": "20000000"}},
+        min_term=3, max_term=36, interest_method="REDUCING", rate_type="FIXED", rate_unit="ANNUAL",
+        default_rate=Decimal("18"), min_rate=Decimal("12"), max_rate=Decimal("24"), day_count="30/360",
+        frequencies=["MONTHLY"], amortisations=["EQUAL_INSTALLMENT", "EQUAL_PRINCIPAL"], grace_types=["NONE"],
+        max_grace_periods=0, business_day_rule="FOLLOWING", khr_rounding_increment=Decimal("100"),
+        fees=[{"code": "PROCESSING", "basis": "PERCENT", "value": "1.5", "currency": None, "timing": "DEDUCTED"}],
+        penalty={"daily_rate_pct": "0.1", "base": "OVERDUE_INSTALLMENT", "grace_days": 3},
+        collateral={"required": False, "types": [], "min_coverage_pct": "0"},
+        guarantor={"required": False, "min_count": 0},
+        eligibility={"min_age": 18, "max_age": 65, "borrower_types": ["INDIVIDUAL"], "min_monthly_income_usd": "200"},
+        approval_matrix=[{"max_amount_usd": "1000", "level": "BRMGR"}, {"max_amount_usd": "10000", "level": "CREDAPPR"},
+                         {"max_amount_usd": "1000000", "level": "OWNER"}],
+        required_documents=["ID", "INCOME"],
+        early_repayment={"allowed": True, "notice_days": 7, "fee_pct": "0", "interest_treatment": "ACCRUED_TO_DATE"},
+        rescheduling={"allowed": True, "max_times": 1, "min_paid_installments": 3},
+        delinquency={"par_buckets": [1, 30, 60, 90, 180], "write_off_days": 360},
+    )
+    base.update(kw)
+    return base
+
+
+async def seed_products(db: AsyncSession, users: dict) -> None:
+    from datetime import datetime, timezone
+
+    from app.models.products import LoanProduct, LoanProductVersion
+
+    if (await db.execute(select(LoanProduct).limit(1))).scalar_one_or_none():
+        return
+    maker, checker = users.get("cranalyst"), users.get("credappr")
+    now = datetime.now(timezone.utc)
+    specs = [
+        ("PL", "Personal Loan", "ប្រាក់កម្ចីផ្ទាល់ខ្លួន", "PERSONAL", "Salaried and self-employed individuals", _pv()),
+        ("BL", "Small Business Loan", "ប្រាក់កម្ចីអាជីវកម្មខ្នាតតូច", "BUSINESS", "Working capital for registered businesses",
+         _pv(limits={"USD": {"min": "1000", "max": "50000"}}, min_term=6, max_term=60, default_rate=Decimal("16"),
+             min_rate=Decimal("12"), max_rate=Decimal("22"), grace_types=["NONE", "PRINCIPAL"], max_grace_periods=3,
+             eligibility={"borrower_types": ["BUSINESS", "INDIVIDUAL"], "min_monthly_income_usd": "800"},
+             collateral={"required": True, "types": ["LAND_TITLE", "VEHICLE"], "min_coverage_pct": "120"},
+             required_documents=["ID", "BUSINESS", "COLLATERAL"])),
+        ("MKT", "Market Vendor Loan", "ប្រាក់កម្ចីអ្នកលក់ដូរនៅផ្សារ", "UNSECURED", "Short flat-rate loans repaid weekly or monthly",
+         _pv(limits={"USD": {"min": "100", "max": "1500"}, "KHR": {"min": "400000", "max": "6000000"}}, min_term=4, max_term=26,
+             interest_method="FLAT", rate_unit="MONTHLY", default_rate=Decimal("2"), min_rate=Decimal("1.5"),
+             max_rate=Decimal("2.5"), frequencies=["WEEKLY", "MONTHLY"], amortisations=["EQUAL_INSTALLMENT"])),
+        ("AGR", "Seasonal Agriculture Loan", "ប្រាក់កម្ចីកសិកម្មតាមរដូវ", "BULLET", "Interest-only or bullet repayment after harvest",
+         _pv(limits={"USD": {"min": "300", "max": "8000"}}, min_term=3, max_term=12, default_rate=Decimal("15"),
+             min_rate=Decimal("12"), max_rate=Decimal("20"), day_count="ACT/365", frequencies=["MONTHLY", "AT_MATURITY"],
+             amortisations=["INTEREST_ONLY", "BULLET"])),
+    ]
+    for code, en, km, ptype, desc, v in specs:
+        p = LoanProduct(code=code, name_en=en, name_km=km, description=desc, product_type=ptype, status="ACTIVE",
+                        created_by=maker.id if maker else None)
+        p.versions = [LoanProductVersion(version_no=1, status="ACTIVE", effective_from=date(2026, 1, 1),
+                                         change_summary="Initial version", created_by=maker.id if maker else None,
+                                         submitted_by=maker.id if maker else None, submitted_at=now,
+                                         decided_by=checker.id if checker else None, decided_at=now, **v)]
+        if code == "PL":
+            p.versions.append(LoanProductVersion(version_no=2, status="PENDING_APPROVAL", effective_from=date(2027, 1, 1),
+                                                 change_summary="Raise default rate to 20 % from January 2027",
+                                                 created_by=maker.id if maker else None, submitted_by=maker.id if maker else None,
+                                                 submitted_at=now, **_pv(default_rate=Decimal("20"))))
+        db.add(p)
+    await db.flush()
