@@ -1,4 +1,4 @@
-"""RPT (§18, FR-RPT-001..005): the report catalogue RPT-01..RPT-30 and RPT-42.
+"""RPT (§18, FR-RPT-001..005): the report catalogue RPT-01..RPT-30, RPT-38 and RPT-42.
 
 Each report function returns {columns, rows, totals, notes}. The router adds the report definition, parameters, the
 as-of time and the "management report" label, applies branch scope and logs exports. Money is reported per currency
@@ -920,6 +920,45 @@ async def rpt30(db, p: P):
             "rows": rows, "totals": sum_rows(rows, ["principal", "interest", "charges", "written_off", "recovered"]),
             "notes": ["Write-offs follow WF-15 (proposal with collection history, Owner approval). Recoveries are cash received on "
                       "written-off loans; they are recorded as recoveries income and reduce the written-off memo."]}
+
+
+@report("RPT-38", "Loan classification and provision (policy-based)", "ចំណាត់ថ្នាក់ឥណទាន និងសំវិធានធន", "Accounting", ("OWNER", "ACCT"),
+        ("as_of", "branch_id", "currency"), "Classification and required allowance per loan under the approved provisioning policy (V-09)",
+        personal=True)
+async def rpt38(db, p: P):
+    from app.core.exceptions import AppException
+    from app.services import provisioning as prov
+    rows = []
+    try:
+        pol = await prov.policy_for(db, p.as_of)
+    except AppException:
+        return {"columns": [col("account_no", "Loan", "link"), col("class", "Class"), col("required", "Required provision", "money")],
+                "rows": rows, "totals": {}, "notes": ["No approved provisioning policy is in force on this date. Approve a policy "
+                                                       "under Provisioning first (V-09)."]}
+    for x in await prov.compute(db, pol, p.as_of, p.branch_id):
+        if x["currency"] != p.currency:
+            continue
+        b = x["borrower"]
+        rows.append({"account_no": x["loan"].account_no, "_loan_id": str(x["loan"].id), "borrower": b.name_en, "branch": x["branch"],
+                     "product": x["product"], "dpd": x["dpd"], "class": x["class"]["label_en"], "restructured": "Yes" if x["restructured"] else "",
+                     "base": s(x["base"]), "rate": x["class"]["rate_pct"], "required": s(x["required"])})
+    rows.sort(key=lambda r: (-r["dpd"], r["account_no"]))
+    by: dict = defaultdict(lambda: [0, ZERO, ZERO])
+    for r in rows:
+        by[r["class"]][0] += 1
+        by[r["class"]][1] += Decimal(r["base"])
+        by[r["class"]][2] += Decimal(r["required"])
+    notes = [f"Policy version {pol.version} in force from {pol.effective_from.isoformat()}; base: "
+             f"{'principal' if pol.base == 'PRINCIPAL' else 'principal and interest receivable'}."]
+    notes += [f"{c['label_en']} ({c['min_dpd']}{'+' if c['max_dpd'] is None else '-' + str(c['max_dpd'])} days, {c['rate_pct']} %): "
+              f"{by[c['label_en']][0]} loans, base {s(q2(by[c['label_en']][1]))}, provision {s(q2(by[c['label_en']][2]))}"
+              for c in pol.classes]
+    notes.append("Management report under the institution's own policy; the regulatory classification format is added only after "
+                 "it is confirmed (V-09, V-11).")
+    return {"columns": [col("account_no", "Loan", "link"), col("borrower", "Borrower"), col("branch", "Branch"), col("product", "Product"),
+                        col("dpd", "DPD"), col("class", "Class"), col("restructured", "Restructured"), col("base", "Provision base", "money"),
+                        col("rate", "Rate %"), col("required", "Required provision", "money")],
+            "rows": rows, "totals": sum_rows(rows, ["base", "required"]), "notes": notes}
 
 
 # ============================================================================ control exceptions (RPT-42)

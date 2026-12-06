@@ -95,11 +95,13 @@ export const LABELS: Record<string, string> = {
 /** Tones for LMS statuses on top of the template's statusTone(). */
 export function lmsTone(status: string): "slate" | "blue" | "emerald" | "amber" | "rose" | "indigo" {
   const s = status.toUpperCase();
-  if (["ACTIVE", "CONFIRMED", "RESOLVED", "APPROVED", "ACCEPTED", "EXECUTED", "PASS", "VERIFIED", "FULFILLED", "PLEDGED", "IN_CUSTODY", "COMPLETED", "POSTED", "PAID", "KEPT", "SENT", "REACHED", "CLOSED_PAID", "CLOSED_EARLY_SETTLEMENT", "USED", "SIGNED_OFF", "MIGRATED", "VALID", "REDEEMED", "SOLD", "MATCHED", "VALUED"].includes(s)) return "emerald";
+  if (["ACTIVE", "CONFIRMED", "RESOLVED", "APPROVED", "ACCEPTED", "EXECUTED", "PASS", "VERIFIED", "FULFILLED", "PLEDGED", "IN_CUSTODY", "COMPLETED", "POSTED", "PAID", "KEPT", "SENT", "REACHED", "CLOSED_PAID", "CLOSED_EARLY_SETTLEMENT", "USED", "SIGNED_OFF", "MIGRATED", "VALID", "REDEEMED", "SOLD", "MATCHED", "VALUED", "RECONCILED", "ADJUSTED"].includes(s)) return "emerald";
   if (["REQUESTED", "AUTHORISED", "TRANSFER_PENDING", "RUNNING", "DUE", "PARTIAL"].includes(s)) return "indigo";
   if (["OVERDUE", "PARTIAL_OVERDUE", "REVERSED", "BROKEN", "REFUSED", "WRITTEN_OFF", "BLOCKED", "DIFFERENCES", "MISSING", "DAMAGED", "DISPOSAL_APPROVED", "PROVIDER_REVERSED"].includes(s)) return "rose";
   if (["ISSUED", "QUEUED", "PROMISE", "PARTLY_KEPT", "INSPECTED", "TICKETED"].includes(s)) return "blue";
-  if (["NOTICE_SENT", "DISPOSAL_PENDING", "UNMATCHED"].includes(s)) return "amber";
+  if (["NOTICE_SENT", "DISPOSAL_PENDING", "UNMATCHED", "ADJUSTMENT_PENDING"].includes(s)) return "amber";
+  if (["SCHEDULED"].includes(s)) return "blue";
+  if (["REVOKED", "DISCARDED"].includes(s)) return "slate";
   if (["REFUNDED", "REVERSAL"].includes(s)) return "slate";
   if (["DISPOSED"].includes(s)) return "slate";
   if (["PENDING_REVIEW", "MANUAL_REVIEW", "WARN"].includes(s)) return "amber";
@@ -141,6 +143,8 @@ export const STATUS_LABEL: Record<string, string> = {
   RELEASE_AUTHORISED: "Release authorised", RELEASED: "Released", SUBSTITUTED: "Substituted", PROPOSED: "Proposed",
   ACTIVE: "Active", OPEN: "Open", FULFILLED: "Fulfilled", WAIVED: "Waived", PENDING: "Pending", PASS: "Pass", WARN: "Warning",
   FAIL: "Fail", VERIFIED: "Verified", FAILED: "Failed",
+  RECONCILED: "Reconciled", ADJUSTED: "Booked by adjustment", ADJUSTMENT_PENDING: "Adjustment pending", SCHEDULED: "Scheduled", REVOKED: "Revoked",
+  DISCARDED: "Discarded",
   LOAN_AGREEMENT: "Loan agreement", REPAYMENT_SCHEDULE: "Repayment schedule", DISBURSEMENT_AUTHORISATION: "Disbursement authorisation",
   BORROWER_ACKNOWLEDGEMENT: "Borrower acknowledgement", COLLATERAL_RECEIPT: "Collateral receipt", GUARANTOR_AGREEMENT: "Guarantor agreement",
   LAND_TITLE: "Land title", VEHICLE: "Vehicle", MOTORCYCLE: "Motorcycle", JEWELLERY: "Jewellery", EQUIPMENT: "Equipment",

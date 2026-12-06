@@ -19,7 +19,7 @@ from app.services import charges as chg
 from app.services import engine as eng
 from app.services import servicing as svc
 from app.services.common import assert_transition
-from app.services.posting import q2
+from app.services.posting import cr, dr, q2
 
 ZERO = Decimal("0.00")
 OWED = ("principal_outstanding", "interest_accrued", "interest_due", "fees_outstanding", "penalties_outstanding")
@@ -223,7 +223,7 @@ async def prepare_settlement(ctx: svc.Ctx, on: date, q: dict) -> None:
     fee = Decimal(comps["early_settlement_fee"])
     await svc.bill_due(ctx, on)
     if fee > 0:
-        await svc.charge(ctx, ctx.insts[-1].no, "FEE", fee, on, "Early settlement fee")
+        await svc.charge(ctx, ctx.insts[-1].no, "FEE", fee, on, "Early settlement fee", "EARLY_SETTLEMENT_FEE")
     ctx.bal.waterfall = {**ctx.bal.waterfall, "settled_on": on.isoformat()}
 
 
@@ -264,9 +264,43 @@ async def prepare_prepayment(ctx: svc.Ctx, on: date, amount: Decimal, option: st
     fee = q2(amount * Decimal(str(er.get("fee_pct") or "0")) / 100)
     after_first = next(i for i in ctx.insts if not i.billed)
     if fee > 0:
-        await svc.charge(ctx, after_first.no, "FEE", fee, on, "Prepayment fee")
+        await svc.charge(ctx, after_first.no, "FEE", fee, on, "Prepayment fee", "PREPAYMENT_FEE")
     return {"before": before, "after": {"installments": len(revised), "next_installment": str(q2(revised[0].principal + revised[0].interest)),
                                          "principal": str(q2(p_future - amount))}, "fee": str(fee), "option": option}
+
+
+async def advance_to_principal(ctx: svc.Ctx, rep, version: LoanProductVersion) -> Optional[dict]:
+    """FR-PAY-005 product rule advance = PREPAY_PRINCIPAL: what a payment leaves after everything due is applied to
+    principal with a revised schedule (waterfall.prepay_option REDUCE_TERM or REDUCE_INSTALLMENT) instead of being held.
+    A remainder that would pay the loan off stays unapplied (that is an early settlement). The receipt becomes kind
+    PREPAYMENT, which, like an explicit prepayment, is corrected by manual adjustment rather than automatic reversal."""
+    from app.core.exceptions import AppException
+    from app.models.ledger import RepaymentAllocation
+
+    amount = q2(rep.unapplied_amount or 0)
+    if amount <= 0 or ctx.bal.waterfall.get("advance") != "PREPAY_PRINCIPAL":
+        return None
+    if amount >= unbilled_principal(ctx):
+        return {"applied": False, "reason": "PAYS_OFF_LOAN"}
+    option = ctx.bal.waterfall.get("prepay_option") or "REDUCE_TERM"
+    # allocations are append-only once written: relabel the remainder while it is still unsaved (no query before
+    # prepare_prepayment's own checks, which are pure; the caller loads the product version up front)
+    held = [a for a in rep.allocations if a.component == "UNAPPLIED" and not a.reversed]
+    for a in held:
+        a.component = "PRINCIPAL"
+    try:
+        change = await prepare_prepayment(ctx, rep.value_date, amount, option, version)
+    except AppException as e:
+        for a in held:
+            a.component = "UNAPPLIED"
+        return {"applied": False, "reason": e.code}
+    j = await ctx.journal(rep.value_date, "REPAYMENT", rep.id, f"Advance payment {rep.receipt_no} applied to principal",
+                          [dr("UNAPPLIED", amount), cr("LOAN_PRINCIPAL", amount)])
+    jid = j.id if j else None
+    ctx.txn("UNAPPLIED_OUT", "UNAPPLIED", -amount, rep.value_date, "REPAYMENT", rep.id, journal_id=jid, note="Advance applied to principal")
+    ctx.txn("REPAYMENT_ALLOCATION", "PRINCIPAL", -amount, rep.value_date, "REPAYMENT", rep.id, journal_id=jid, note="Prepayment")
+    rep.unapplied_amount, rep.kind = ZERO, "PREPAYMENT"
+    return {"applied": True, "amount": str(amount), **change}
 
 
 # ----------------------------------------------------------------------------- modifications (WF-11)

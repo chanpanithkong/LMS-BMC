@@ -809,7 +809,7 @@ async def extend(tid: uuid.UUID, payload: ExtendIn, request: Request, current_us
         old_maturity = t.maturity_date
         v = await lc.new_version(ctx, rows, today)
         if x["ext_fee"] > 0:
-            await svc.charge(ctx, 1, "FEE", x["ext_fee"], today, f"Pawn extension fee {t.number}")
+            await svc.charge(ctx, 1, "FEE", x["ext_fee"], today, f"Pawn extension fee {t.number}", "PAWN_EXTENSION_FEE")
         await svc.apply_unapplied(ctx, today)
         amount = q2(svc.total_due(ctx, today))
         rep = Repayment(receipt_no=await next_document_number(db, "RECEIPT", "RCP"), loan_id=loan.id, branch_id=loan.branch_id, amount=amount,

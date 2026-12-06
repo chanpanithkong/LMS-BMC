@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ledger import Repayment, RepaymentAllocation
 from app.models.servicing import CollectionCase, CollectionContact, PromiseToPay, WriteOff
+from app.services import recognition as rec
 from app.services import servicing as svc
 from app.services.common import get_system_settings
 from app.services.posting import cr, dr, q2
@@ -91,7 +92,15 @@ async def execute(ctx: svc.Ctx, wo: WriteOff, on: date) -> dict:
     debit_role = "LOAN_LOSS_ALLOWANCE" if wo.method == "ALLOWANCE" else "WRITE_OFF_EXPENSE"
     if offset > 0:
         jlines += [dr("UNAPPLIED", offset), cr("LOAN_PRINCIPAL", offset)]
-    jlines.append(dr(debit_role, total))
+    # income never recognised (held in suspense) is reversed out of suspense, not charged to the allowance (FR-ACC-006)
+    held = await rec.suspense_balances(ctx)
+    from_suspense = ZERO
+    for comp, parts in (("INTEREST", ("interest_accrued", "interest_due")), ("FEE", ("fees",)), ("PENALTY", ("penalties",))):
+        take = min(q2(sum((amounts[p] for p in parts), ZERO)), held.get(comp, ZERO))
+        if take > 0:
+            jlines.append(dr(rec.SUSPENSE[comp][0], take))
+            from_suspense += take
+    jlines.append(dr(debit_role, q2(total - from_suspense)))
     by_role: dict[str, Decimal] = {}
     for k, _, _, role in PARTS:
         by_role[role] = by_role.get(role, ZERO) + amounts[k]

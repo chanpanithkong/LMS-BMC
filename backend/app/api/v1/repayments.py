@@ -291,7 +291,11 @@ async def record_repayment(loan_id: uuid.UUID, payload: RepaymentIn, request: Re
         db.add(rep)
         await db.flush()
         await db.refresh(rep, attribute_names=["allocations"])
+        version = await lc.product_version(db, loan) if ctx.bal.waterfall.get("advance") == "PREPAY_PRINCIPAL" else None
         await svc.apply_payment(ctx, rep)
+        advance = None
+        if version is not None and not approval and rep.unapplied_amount > 0:  # FR-PAY-005 product rule PREPAY_PRINCIPAL
+            advance = await lc.advance_to_principal(ctx, rep, version)
         if approval:
             approval.used_by_repayment_id = rep.id
         await db.flush()
@@ -300,9 +304,9 @@ async def record_repayment(loan_id: uuid.UUID, payload: RepaymentIn, request: Re
         await _audit(db, request, current_user, "RECORD", "Repayment", rep.id, None,
                      {"receipt_no": rep.receipt_no, "loan": loan.account_no, "amount": str(rep.amount), "method": rep.method,
                       "value_date": vd.isoformat(), "unapplied": str(rep.unapplied_amount),
-                      "backdate_approval": str(approval.id) if approval else None})
+                      "backdate_approval": str(approval.id) if approval else None, "advance": advance})
         b = (await db.execute(select(Borrower).where(Borrower.id == loan.borrower_id))).scalar_one_or_none()
-        resp = ok(_rep(rep, await _names(db), loan, b))
+        resp = ok({**_rep(rep, await _names(db), loan, b), "advance": advance})
         await idem_save(db, request, current_user, "repayment.create", body, resp)
         await db.commit()
         return resp
@@ -467,6 +471,10 @@ async def approve_reversal(xid: uuid.UUID, payload: NoteIn, request: Request,
         r = await _repayment(db, x.repayment_id, current_user)
         if r.status != "COMPLETED":
             raise conflict("INVALID_STATE", "The repayment is already reversed", "ការសងនេះបានបង្វិលរួច")
+        from app.services import authority
+        from app.services.origination import usd_equivalent
+        await authority.check(db, current_user, "REVERSAL", await usd_equivalent(db, Decimal(r.amount), r.currency), "USD",
+                              "The payment")  # FR-AUTH-006
         ctx = await _ctx(db, loan, current_user)
         if loan.status == "WRITTEN_OFF" and r.kind != "RECOVERY":
             raise conflict("LOAN_WRITTEN_OFF", "Payments made before the write-off cannot be reversed automatically; use a manual journal",

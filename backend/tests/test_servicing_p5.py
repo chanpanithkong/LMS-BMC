@@ -346,7 +346,7 @@ async def test_report_catalogue_runs_and_export_rules(client: AsyncClient):
     ow, au, lo = await auth(client, "owner"), await auth(client, "auditor"), await auth(client, "loanoff")
     cat = (await client.get(f"{API}/reports", headers=ow)).json()["data"]
     codes = {c["code"] for c in cat}
-    assert {f"RPT-{n:02d}" for n in range(1, 31)} | {"RPT-42"} == codes
+    assert {f"RPT-{n:02d}" for n in range(1, 31)} | {"RPT-38", "RPT-42"} == codes
     loan_id = None
     async with AsyncSessionLocal() as db:
         loan_id = str((await db.execute(select(Loan.id).where(Loan.status == "ACTIVE"))).scalars().first())

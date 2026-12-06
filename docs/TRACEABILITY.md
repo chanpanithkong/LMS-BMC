@@ -19,7 +19,7 @@ Phase 5 delivered: DPD, buckets and PAR, collections (assignment, contacts, prom
 | FR-AUTH-003 | Must | Account activation and deactivation | PATCH /users/{id} is_active | /users | test_platform | done |  |
 | FR-AUTH-004 | Must | Roles and permissions | /roles, PATCH /roles/{id}/permissions | /users (Roles tab) | test_platform | done | 12 SRS roles + bootstrap SUPER_ADMIN (installation only) |
 | FR-AUTH-005 | Must | Branch-level restrictions | branch_scope() on borrowers/documents | all lists | test_borrowers_documents | done | Out-of-branch records return 404 (AT-AUTH-01); TC-AUTH-002 says 403 - 404 chosen to avoid revealing existence |
-| FR-AUTH-006 | Must | Approval limits and delegation | approval_limit_usd/khr on users | /users (Owner edits limits) | test_platform, test_origination | partial | Limits enforced at loan approval (AT-CRA-01); delegation deferred |
+| FR-AUTH-006 | Must | Approval limits and delegation | users.approval_limit_usd/khr + action_limits, approval_delegations, services/authority.py | /approval-limits | test_phase8 | done | Phase 8: limits per action (loan approval, exception, waiver, write-off, reversal, restructure), enforced at each decision; time-bound delegation (max 90 days) created/revoked by the Owner; nobody edits their own limits |
 | FR-AUTH-007 | Must | Separation of administration and finance | pending_role + approve-role/reject-role | /users banner | test_platform | done | Financial roles granted by non-Owner wait for Owner; nobody changes own role |
 | FR-AUTH-008 | Must | Maker-checker enforcement | assert_not_self_approval | /products/{id} | test_products | done | Product versions and role grants; later phases reuse the helper |
 | FR-AUTH-009 | Must | Session management | JWT 15 min + refresh rotation | auth-provider | test_platform | done |  |
@@ -36,9 +36,9 @@ Phase 5 delivered: DPD, buckets and PAR, collections (assignment, contacts, prom
 | FR-ORG-008 | Must | Localisation | message_km on errors | tr() + km.json | - | done | DD/MM/YYYY, Asia/Phnom_Penh |
 | FR-ORG-009 | Should | Feature modules | /feature-modules | /organisation | test_platform | done | Owner (settings approve) only |
 | FR-DSH-001 | Should | Management dashboard | GET /dashboard/summary (portfolio) | / | test_servicing_p5 AT-DSH-01 | done | Same formulas as RPT-01/16/17; currency switch; definitions shown |
-| FR-DSH-002 | Should | Loan officer dashboard | GET /dashboard/summary | / | test_servicing_p5 | partial | Branch-scoped KPIs serve officers; no officer-specific layout |
+| FR-DSH-002 | Should | Loan officer dashboard | services/dashboards.officer, GET /dashboard/summary role_panel | / | test_phase8 | done | Phase 8: my borrowers, applications in progress, needing documents, awaiting decision, follow-ups due, loans requiring review; each with a definition |
 | FR-DSH-003 | Should | Collection dashboard | GET /dashboard/summary (my_cases), /collections/summary | /, /collections | test_servicing_p5 | done | COLLOFF sees 'My overdue accounts' |
-| FR-DSH-004 | Should | Cashier dashboard | GET /dashboard/summary | /, /cashier | - | partial | Cashier uses the cashier page; no separate dashboard |
+| FR-DSH-004 | Should | Cashier dashboard | services/dashboards.cashier, role_panel | / | test_phase8 | done | Phase 8: disbursed and collected today (never labelled income), cash receipts/payments, open sessions, pending cash reconciliation |
 | FR-DSH-005 | Must | Defined metrics | portfolio.definitions | / Definitions | test_servicing_p5 AT-DSH-01 | done | PAR30 on dashboard equals RPT-17 |
 | FR-DSH-006 | Must | No misleading measures | as_of + currency per KPI; no cross-currency sums | / | test_servicing_p5 | done | USD and KHR never added together |
 | FR-BOR-001 | Must | Individual borrower registration | POST /borrowers | /borrowers | test_borrowers_documents | done |  |
@@ -51,7 +51,7 @@ Phase 5 delivered: DPD, buckets and PAR, collections (assignment, contacts, prom
 | FR-BOR-008 | Must | Duplicate detection | /borrowers/check-duplicates, duplicate-review | /borrowers | test_borrowers_documents | done | Never merged; Branch Manager confirms |
 | FR-BOR-009 | Must | Borrower search | GET /borrowers?q=&id_number= | /borrowers | test_borrowers_documents | done | Exact ID search needs borrowers update |
 | FR-BOR-010 | Must | Borrower status | /borrowers/{id}/status | /borrowers/{id} | test_borrowers_documents | done | Blacklisting needs borrowers approve + reason |
-| FR-BOR-011 | Must | History views | /borrowers/{id}/history | /borrowers/{id} | test_borrowers_documents | partial | Change history done; loan/repayment history in phase 3 |
+| FR-BOR-011 | Must | History views | /borrowers/{id}/history | /borrowers/{id} History | test_borrowers_documents, test_phase8 | done | Change timeline plus loans, repayments and credit assessments (phase 8 filled the lists, which had stayed empty) |
 | FR-BOR-012 | Should | Notes, complaints and disputes | /borrowers/{id}/notes | /borrowers/{id} | test_borrowers_documents | done |  |
 | FR-BOR-013 | Must | Sensitive data controls | masking + /identification (VIEW_SENSITIVE audited) | /borrowers/{id} | test_borrowers_documents | done |  |
 | FR-PRD-001 | Must | Product definition | /loan-products | /products | test_products | done |  |
@@ -135,7 +135,7 @@ Phase 5 delivered: DPD, buckets and PAR, collections (assignment, contacts, prom
 | FR-PAY-002 | Must | Outstanding display | GET /loans/{id}/servicing, /repayments/preview | Record repayment dialog | test_servicing | done | Total due on value date and allocation preview |
 | FR-PAY-003 | Must | Configurable waterfall | loan_balances.waterfall (default PENALTY>FEE>INTEREST>PRINCIPAL) | - | test_servicing | done | AT-PAY-01; per-loan order stored on the balance record |
 | FR-PAY-004 | Must | Component allocations | repayment_allocations | allocation view | test_servicing | done |  |
-| FR-PAY-005 | Must | Partial and advance payments | allocate(), apply_unapplied() | - | test_servicing | partial | Advance payments held as unapplied until due (EOD applies them); principal-prepayment option not built |
+| FR-PAY-005 | Must | Partial and advance payments | allocate(), apply_unapplied(), lifecycle.advance_to_principal | product form: Payment in advance | test_servicing, test_phase8 | done | Product rule waterfall.advance: HOLD_UNAPPLIED (default, applied as amounts fall due) or PREPAY_PRINCIPAL (excess prepays principal; REDUCE_TERM or REDUCE_INSTALLMENT) |
 | FR-PAY-006 | Must | Unapplied and excess payments | unapplied component, UAP internal repayments | balances, receipt | test_servicing | done | AT-PAY-02 |
 | FR-PAY-007 | Must | Receipts | GET /repayments/{id}/receipt | print button | test_servicing | done | Bilingual PDF; reprints marked COPY and logged |
 | FR-PAY-008 | Must | Duplicate prevention | Idempotency-Key, DUPLICATE_REFERENCE | - | test_servicing | done |  |
@@ -151,8 +151,8 @@ Phase 5 delivered: DPD, buckets and PAR, collections (assignment, contacts, prom
 | FR-LOAN-005 | Must | Interest states | INTEREST_ACCRUED vs INTEREST_DUE | /loans/{id} servicing tab | test_servicing | done | EOD accrues; billing moves accrued to due |
 | FR-LOAN-006 | Must | As-of-date balances | GET /loans/{id}/balances?as_of | As-of date on servicing tab | test_servicing | done | AT-LOAN-01/02: rebuilt from ledger, not the cache |
 | FR-LOAN-007 | Must | Daily snapshots | loan_balance_snapshots (EOD) | - | test_servicing | done |  |
-| FR-LOAN-008 | Must | Loan status management | LOAN_TRANSITIONS + status history | /loans/{id} History | test_servicing | partial | ACCEPTED>PENDING_DISBURSEMENT>ACTIVE (and back on reversal); arrears and closure statuses in phase 5 |
-| FR-LOAN-009 | Must | Closed loan protection | LOAN_CLOSED guard on repayments | - | - | partial | Guard in place; closure and reopening workflow in phase 5 |
+| FR-LOAN-008 | Must | Loan status management | LOAN_TRANSITIONS + status history | /loans/{id} History | test_servicing, test_servicing_p5 | done | Full lifecycle incl. arrears (DPD), CLOSED_PAID, CLOSED_EARLY_SETTLEMENT, WRITTEN_OFF and reopening by approved correction (phase 5/7) |
+| FR-LOAN-009 | Must | Closed loan protection | LOAN_CLOSED guard, closed-loan reopening only via approved reversal | /loans/{id} | test_servicing_p5 | done | Closure and reopening workflow delivered in phase 5 |
 | FR-LOAN-010 | Must | Reconciliation | svc.reconcile(), GET /accounting/reconciliation | /accounting Reconciliation | test_servicing | done | AT-LOAN-03: subledger vs GL control accounts and cache vs ledger |
 | FR-LOAN-011 | Must | Loan statement | GET /loans/{id}/statement?format=json/pdf; RPT-10 | /loans/{id} Statement tab | test_servicing_p5 | done | Period statement from the loan ledger; PDF print audited |
 | FR-COLL-001 | Must | Missed installment detection | EOD bill_due + refresh_case | /collections | test_servicing_p5 AT-COLL-01 | done | Case opens when DPD > 0 |
@@ -193,17 +193,17 @@ Phase 5 delivered: DPD, buckets and PAR, collections (assignment, contacts, prom
 | FR-PEN-006 | Must | Posting and review | PenaltyCharge + journals; POST /charges/recalculate | /loans/{id} Fees tab | test_servicing_p5 | done |  |
 | FR-PEN-007 | Must | Waivers | POST /loans/{id}/waivers, /waivers/{id}/approve/reject | /loans/{id} Fees tab, /collections Waivers | test_servicing_p5 AT-PEN-02 | done | Role limits in settings (BRMGR $100, OWNER unlimited); WAIVER_EXCEEDS_UNPAID |
 | FR-PEN-008 | Must | Reversals and recalculation | recalc on backdated payment and reversal | - | test_servicing_p5 AT-PEN-03 | done |  |
-| FR-PEN-009 | Must | Fee recognition settings | fee income mappings | /accounting | test_servicing_p5 | partial | Recognised when charged; deferral option not configured |
+| FR-PEN-009 | Must | Fee recognition settings | settings.extra.recognition, services/recognition.py | /provisioning Recognition settings | test_phase8 | done | Per fee code: when charged, when collected (via suspense) or deferred over the term (upfront fees, straight line by EOD). Accountant confirms (V-10) |
 | FR-ACC-001 | Must | Chart of accounts | /accounting/accounts | /accounting Chart of accounts | test_servicing | done | Seeded chart 1000-9000 |
 | FR-ACC-002 | Must | Account mappings | /accounting/mappings | /accounting Chart of accounts | test_servicing | done | Default plus product/branch overrides |
 | FR-ACC-003 | Must | Automatic postings | post_journal() from disbursement, repayment, accrual, billing, reversal, variance | /accounting Journals | test_servicing | done |  |
 | FR-ACC-004 | Must | Atomic posting | same DB transaction as the event | - | test_servicing | done | AT-ACC-01: missing mapping rolls back the payment (ACCOUNT_MAPPING_MISSING) |
 | FR-ACC-005 | Must | Balanced and immutable journals | UNBALANCED_JOURNAL; reversal only | - | test_servicing | done | AT-ACC-02 |
-| FR-ACC-006 | Must | Contract vs recognition separation | loan ledger vs journals | - | test_servicing | partial | Separate ledgers; DPD-based accrual suspension policy not configured yet |
+| FR-ACC-006 | Must | Contract vs recognition separation | loan ledger vs journals; accrual suspension | /provisioning Recognition settings | test_servicing, test_phase8 | done | Phase 8: interest/fees/penalties go to suspense once DPD reaches the configured threshold (optional reversal of recognised accruals); released to income on collection; contract balances unchanged |
 | FR-ACC-007 | Must | Interest accrual | EOD accrue() | /accounting End of day | test_servicing | done | Pro-rata daily accrual per unbilled installment |
-| FR-ACC-008 | Should | Impairment and allowance | write-off against 1190 Allowance (or 5100 expense) | /write-offs | test_phase7 | partial | Phase 7: write-off uses the allowance account; provisioning (allowance build-up) policy still not specified |
+| FR-ACC-008 | Should | Impairment and allowance | provision_policies (maker-checker, prospective), provision_runs (Dr 5000 / Cr 1190 delta), write-off against allowance | /provisioning, RPT-38 | test_phase7, test_phase8 | done | Phase 8: classes by DPD with configurable rates, restructured minimum class; the seeded rates are illustrative until V-09 is answered |
 | FR-ACC-009 | Must | Manual journals | POST /accounting/journals + approve/reject/reverse | /accounting Journals | test_servicing | done | Maker-checker; idempotent |
-| FR-ACC-010 | Must | Cash and bank | cashier sessions, CASH/BANK/WALLET mappings | /cashier | test_servicing | partial | Bank statement import and matching not built |
+| FR-ACC-010 | Must | Cash and bank | cashier sessions; bank_statements, auto/manual matching, adjustment journals | /cashier, /bank-reconciliation | test_servicing, test_phase8 | done | Phase 8: CSV import, auto-match (amount, ±3 days, reference), manual match, bank-only items via approved manual journal, completion only at zero difference |
 | FR-ACC-011 | Must | Reports | /accounting/trial-balance; RPT-21..25 | /accounting, /reports | test_servicing, test_servicing_p5 | done | Income statement RPT-24 and balance sheet RPT-25 added |
 | FR-ACC-012 | Must | Period close | /accounting/periods/{code}/close, /reopen | /accounting Periods | test_servicing | done | Close checks: period ended, EOD complete, no pending manual journals, reconciled |
 | FR-ACC-013 | Must | Subledger reconciliation | GET /accounting/reconciliation (also run by EOD) | /accounting Reconciliation | test_servicing | done | AT-ACC-03 |
@@ -211,7 +211,7 @@ Phase 5 delivered: DPD, buckets and PAR, collections (assignment, contacts, prom
 | FR-RPT-001 | Must | Portfolio reports | RPT-01..11 | /reports | test_servicing_p5 | done |  |
 | FR-RPT-002 | Must | Collection reports | RPT-12..20 | /reports | test_servicing_p5 | done |  |
 | FR-RPT-003 | Must | Financial reports | RPT-21..30 | /reports | test_servicing_p5 AT-RPT-01, test_phase7 | done | RPT-30 lists executed write-offs and recoveries (phase 7) |
-| FR-RPT-004 | Must | Credit and risk reports | RPT-15, 17, 20 | /reports | test_servicing_p5 | partial | No credit-bureau or provisioning reports |
+| FR-RPT-004 | Must | Credit and risk reports | RPT-15, 17, 20, 38 | /reports | test_servicing_p5, test_phase8 | partial | RPT-38 classification and provision added in phase 8; credit-bureau reports remain out of scope |
 | FR-RPT-005 | Must | Report definitions | ReportDef: description, params, as-of, generated_at | /reports | test_servicing_p5 | done |  |
 | FR-RPT-006 | Must | Exports | GET /reports/{code}/export csv/xlsx/pdf | /reports | test_servicing_p5 export rules | done | Exports audited as EXPORT_REPORT |
 | FR-RPT-007 | Must | Regulatory reporting disclaimer | LABEL on every result and export | /reports | test_servicing_p5 | done |  |
@@ -228,7 +228,7 @@ Phase 5 delivered: DPD, buckets and PAR, collections (assignment, contacts, prom
 | FR-FIL-003 | Must | Permissions and signed URLs | GET /documents/{id}/link (5-minute signed token), /documents/files/{token} | /documents | test_borrowers_documents::test_fil_upload_validation_versions_and_signed_link | done |  |
 | FR-FIL-004 | Must | Validation and scanning | MAX_BYTES 10 MB, type allow-list, EICAR scan | /documents | test_borrowers_documents::test_fil_upload_validation_versions_and_signed_link | done |  |
 | FR-FIL-005 | Must | Access logs | document access log | /documents | test_borrowers_documents::test_fil_upload_validation_versions_and_signed_link | done |  |
-| FR-FIL-006 | Should | Retention | retention_until, legal hold | /documents | test_borrowers_documents | partial | Retention date and legal hold stored; automatic disposal job not built |
+| FR-FIL-006 | Should | Retention | retention_until, legal hold, retention disposal | /documents Retention | test_borrowers_documents, test_phase7 | done | Phase 7: daily notice of documents due, disposal destroys the file and keeps the record; legal hold blocks it |
 | FR-AUD-001 | Must | Audited actions | record_audit_log on every write | /audit-logs | all tests | done |  |
 | FR-AUD-002 | Must | Audit fields | user, role, IP, endpoint, before/after, reason | /audit-logs | test_platform | done |  |
 | FR-AUD-003 | Must | Tamper protection | hash chain + DB triggers; /audit-logs/verify | /audit-logs | test_platform | done | Append-only enforced in SQLite and Postgres |

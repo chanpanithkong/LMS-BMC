@@ -32,6 +32,17 @@ MAPPING_KEYS = {
     "PENALTY_INCOME": "Penalty income",
     "UNAPPLIED": "Unapplied borrower payments",
     "CASH_OVER_SHORT": "Cash over / short",
+    "LOAN_LOSS_ALLOWANCE": "Allowance for loan losses",
+    "WRITE_OFF_EXPENSE": "Write-off expense (direct method)",
+    "RECOVERY_INCOME": "Recoveries of written-off loans",
+    "WRITTEN_OFF_MEMO": "Memo: written-off loans",
+    "WRITTEN_OFF_MEMO_CONTRA": "Memo contra: written-off loans",
+    "MIGRATION_SUSPENSE": "Migration suspense",
+    "INTEREST_SUSPENSE": "Interest in suspense (accrual suspended)",
+    "FEE_SUSPENSE": "Fees in suspense (recognised on collection)",
+    "PENALTY_SUSPENSE": "Penalties in suspense",
+    "DEFERRED_FEE_INCOME": "Deferred fee income",
+    "IMPAIRMENT_EXPENSE": "Impairment / provision expense",
 }
 
 JOURNAL_STATUSES = ("PENDING_APPROVAL", "POSTED", "REJECTED", "REVERSED")

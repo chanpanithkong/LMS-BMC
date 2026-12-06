@@ -8,12 +8,16 @@ import { Activity, AlertTriangle, Banknote, BarChart3, ClipboardList, Coins, Gav
 import { useAuth } from "@/components/auth-provider";
 import { apiFetch } from "@/lib/api";
 import { fmtDateTime, fmtMoney } from "@/lib/lms";
+import { StatusBadge } from "@/components/lms-ui";
 import { Card, PageHeader, Section, Select, StatCard } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
 
 interface Kpi { key: string; label: string; value: number | string; format?: "number" | "usd" | "money" | "percent"; currency?: string; href?: string }
+interface RolePanel { role: string; title: string; kpis: (Kpi & { definition?: string })[]; items_title: string;
+  items: { id: string; reference: string; borrower: string; status: string; amount: string; currency: string; href: string }[] }
 interface Summary {
   kpis: Kpi[];
+  role_panel?: RolePanel | null;
   series: Record<string, string | number>[];
   portfolio: any;
   recent_activity: { action: string; entity_type: string; entity_id: string; created_at: string }[];
@@ -58,6 +62,33 @@ export default function DashboardPage() {
           return k.href ? <Link key={k.key} href={k.href} className="block">{card}</Link> : <div key={k.key}>{card}</div>;
         })}
       </div>
+
+      {data?.role_panel && (
+        <Section title={data.role_panel.title}>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {data.role_panel.kpis.map((k) => {
+              const box = (
+                <div className="h-full rounded-xl border border-border p-3 hover:bg-muted/40">
+                  <div className="text-xs text-muted-foreground khmer-safe">{tr(k.label)}</div>
+                  <div className="mt-1 text-xl font-semibold">{fmt(k)}</div>
+                  {k.definition && <div className="mt-1 text-[11px] text-muted-foreground khmer-safe">{tr(k.definition)}</div>}
+                </div>
+              );
+              return k.href ? <Link key={k.key} href={k.href} className="block">{box}</Link> : <div key={k.key}>{box}</div>;
+            })}
+          </div>
+          <h3 className="mb-2 mt-4 text-sm font-semibold khmer-safe">{tr(data.role_panel.items_title)}</h3>
+          <ul className="divide-y divide-border text-sm">
+            {data.role_panel.items.map((it) => (
+              <li key={it.id} className="flex items-center justify-between gap-2 py-2">
+                <Link href={it.href} className="text-primary"><span className="font-mono text-xs">{it.reference}</span> · {it.borrower}</Link>
+                <span className="flex items-center gap-2"><span className="font-mono text-xs">{fmtMoney(it.amount, it.currency)}</span><StatusBadge status={it.status} /></span>
+              </li>
+            ))}
+            {data.role_panel.items.length === 0 && <li className="py-4 text-center text-xs text-muted-foreground">{t.common.empty}</li>}
+          </ul>
+        </Section>
+      )}
 
       {p && (
         <>

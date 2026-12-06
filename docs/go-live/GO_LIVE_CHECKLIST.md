@@ -62,3 +62,13 @@ Status values: Met · Open · N/A (with reason). Evidence lives in this folder u
   `settings.extra.pawn.legal_process_verified` only on the adviser's written answer.
 - Scheduled end of day (`EOD_SCHEDULE_ENABLED`) and `RATE_LIMIT_BACKEND=database` when more than one API process runs.
 - Write-off method (`settings.extra.write_off.method`: ALLOWANCE or DIRECT) agreed with finance.
+
+## Phase 8 additions to check before go-live
+- Database migration `0005_phase8` applied (`alembic upgrade head`) and the new account mappings present (1115, 1125, 1126,
+  2110, 5000) in Accounting -> Mappings.
+- Provisioning policy: replace the illustrative classes and rates with the approved methodology (V-09); accountant prepares,
+  a second user approves; post the first run at month end and compare RPT-38 with the allowance account.
+- Recognition settings (Provisioning -> Recognition settings): suspension DPD and fee treatment confirmed by the accountant
+  (V-10) before go-live; changing them later affects only future postings.
+- Approval limits: Owner sets per-action limits for each approver; check delegations are revoked after pilot cover ends.
+- Bank reconciliation: map each bank account (BANK mapping) and reconcile the first month's statement before cut-over sign-off.

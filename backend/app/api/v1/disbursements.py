@@ -381,8 +381,9 @@ async def activate(db, request, user: CurrentUser, loan: Loan, d: Disbursement) 
         prev = due
     await db.flush()
     ctx = await svc.load_ctx(db, loan, user.id)
+    from app.services.recognition import disbursement_fee_lines
     j = await ctx.journal(d.value_date, "DISBURSEMENT", d.id, f"Disbursement {d.reference}",
-                          [dr("LOAN_PRINCIPAL", d.amount), cr(d.method, d.net_amount), cr("FEE_INCOME", d.fee_total)])
+                          [dr("LOAN_PRINCIPAL", d.amount), cr(d.method, d.net_amount), *disbursement_fee_lines(ctx.policy, d.fees)])
     ctx.txn("DISBURSEMENT", "PRINCIPAL", d.amount, d.value_date, "DISBURSEMENT", d.id, journal_id=j.id)
     for f in d.fees:
         ctx.txn("FEE_CHARGED", "FEE", Decimal(f["amount"]), d.value_date, "DISBURSEMENT", d.id, journal_id=j.id, note=f["code"])

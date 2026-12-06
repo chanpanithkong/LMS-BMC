@@ -178,7 +178,8 @@ async def approve_waiver(wid: uuid.UUID, payload: NoteIn, request: Request,
         if w.status != "PENDING":
             raise conflict("INVALID_STATE", f"Waiver is {w.status}", "ការលើកលែងនេះបានសម្រេចរួច")
         assert_not_self_approval(w.created_by, current_user.id)
-        limit = await waiver_limit(db, current_user.role_code)
+        from app.services.authority import limit_for
+        limit = await limit_for(db, current_user, "WAIVER")  # own, per-user or delegated (FR-AUTH-006)
         usd = await usd_equivalent(db, w.amount, w.currency)
         if limit is not None and usd > limit:
             raise AppException(403, "APPROVAL_LIMIT_EXCEEDED", f"The waiver ({usd} USD) exceeds your waiver limit ({limit} USD)",

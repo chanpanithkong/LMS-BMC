@@ -16,6 +16,7 @@ from app.services import charges as chg
 from app.services import collections as coll
 from app.services import comms
 from app.services import lifecycle as lc
+from app.services import recognition as rec
 from app.services import servicing as svc
 from app.services.common import record_audit_log
 
@@ -38,7 +39,7 @@ async def _run_one(db: AsyncSession, request: Request, user, d: date) -> EodRun:
     try:
         accrued: dict[str, Decimal] = defaultdict(Decimal)
         penalties: dict[str, Decimal] = defaultdict(Decimal)
-        billed = applied = closed = 0
+        billed = applied = closed = suspension_changes = 0
         executed = await _execute_modifications(db, user, d)  # WF-11: accepted modifications on their effective date
         loans = (await db.execute(select(Loan).where(Loan.status == "ACTIVE").order_by(Loan.account_no))).scalars().all()
         for loan in loans:
@@ -47,6 +48,8 @@ async def _run_one(db: AsyncSession, request: Request, user, d: date) -> EodRun:
                 ctx = await svc.load_ctx(db, loan, user.id)
                 if ctx.bal.activated_on and ctx.bal.activated_on > d:
                     continue
+                if await rec.update_suspension(ctx, d):  # FR-ACC-006: before the day's accrual
+                    suspension_changes += 1
                 accrued[loan.currency] += await svc.accrue(ctx, d)
                 billed += await svc.bill_due(ctx, d)
                 penalties[loan.currency] += await chg.recalc_penalties(ctx, d, "End of day")  # FR-PEN-002
@@ -58,6 +61,7 @@ async def _run_one(db: AsyncSession, request: Request, user, d: date) -> EodRun:
                 else:
                     await coll.refresh_case(ctx, d)  # FR-COLL-003/008
                 await db.flush()
+        fees_recognised = await rec.amortise_fees(db, user.id, d)  # FR-PEN-009 deferred fees
         promises = await coll.evaluate_promises(db, d)
         follow_ups = await coll.follow_ups_due(db, d)
         messages = {}
@@ -72,7 +76,8 @@ async def _run_one(db: AsyncSession, request: Request, user, d: date) -> EodRun:
         run.summary = {"accrued": {k: str(v) for k, v in accrued.items()}, "installments_billed": billed,
                        "penalties": {k: str(v) for k, v in penalties.items()}, "loans_closed": closed,
                        "modifications_executed": executed, "promises": promises, "follow_ups": follow_ups, "messages": messages,
-                       "unapplied_applications": applied, "applications_expired": expired, "reconciliation": recon}
+                       "unapplied_applications": applied, "suspension_changes": suspension_changes,
+                       "deferred_fees_recognised": fees_recognised, "applications_expired": expired, "reconciliation": recon}
         await record_audit_log(db, user_id=user.id, role_code=user.role_code, client_ip=get_client_ip(request), endpoint=str(request.url.path),
                                action="RUN_EOD", entity_type="EodRun", entity_id=str(run.id), old_values=None,
                                new_values={"business_date": d.isoformat(), "loans": len(loans), "balanced": recon["balanced"]})

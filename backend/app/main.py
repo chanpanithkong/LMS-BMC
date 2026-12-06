@@ -13,6 +13,7 @@ from app.api.v1 import accounting, applications, collateral, disbursements, loan
 from app.api.v1 import collections, communications, fees, lifecycle, reports
 from app.api.v1 import migration
 from app.api.v1 import gateway, pawn, portal, writeoffs
+from app.api.v1 import finance
 # __MODULE_ROUTER_IMPORTS__  (add: from app.api.v1 import customers, invoices, ...)
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, Base, engine
@@ -174,6 +175,7 @@ api_routers = [
     pawn.router,
     gateway.router,
     portal.router,
+    finance.router,
     # __MODULE_ROUTERS__
 ]
 for r in api_routers:

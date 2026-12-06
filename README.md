@@ -54,11 +54,12 @@ Seed data: branches PP1, SRP, BTB, KCM; USD/KHR rates; KH-DEFAULT holiday calend
 7 sample borrowers (C-00001 … C-00007); products PL, BL, MKT, AGR (PL has v2 waiting for approval).
 
 ## Delivered so far
-Phases 1–7 of the SRS: see `docs/BUILD_PLAN.md`. Pages: Dashboard, Borrowers, Documents, Loan Applications, Approvals,
+Phases 1–8 of the SRS: see `docs/BUILD_PLAN.md`. Pages: Dashboard, Borrowers, Documents, Loan Applications, Approvals,
 Loans, Collateral & Guarantors, Disbursements, Repayments, Cashier Sessions, Collections, Accounting, Reports,
 Document Templates, Communications, Loan Products, Loan Calculator, Users & Roles, Organisation, Audit Log,
-Notifications, Settings, Go-live, Pawn, Write-offs, Payment gateway, Borrower portal (staff) and the borrower-facing
-`/portal`. Backend tests: `pytest -q` (119 passing, including SRS schedule examples E1–E14 and the
+Notifications, Settings, Go-live, Pawn, Write-offs, Payment gateway, Borrower portal (staff), Provisioning, Bank
+reconciliation, Approval limits and the borrower-facing
+`/portal`. Backend tests: `pytest -q` (127 passing, including SRS schedule examples E1–E14 and the
 acceptance tests AT-APP, AT-CRA, AT-AGR, AT-CLT, AT-DISB, AT-PAY, AT-LOAN, AT-ACC, AT-COLL, AT-PEN, AT-CLS,
 AT-RST, AT-RPT, AT-DSH, AT-NTF and AT-PWN).
 
@@ -120,4 +121,13 @@ Phase 7 notes:
   code. Outside production the code is also shown on screen (no SMS provider needed for testing).
 - Existing databases: run Alembic `0004_phase7` (or start the API once), then grant new flags on existing roles in
   Users & Roles if wanted (e.g. Owner documents delete for retention disposal).
+Phase 8 notes:
+- Provisioning (`/provisioning`): create a policy version (illustrative template), submit, and have another user approve it;
+  then preview and post a provision run as of a date. RPT-38 lists the classification per loan.
+- Recognition settings (same page): accrual suspension DPD and fee treatment per fee code. End of day applies them.
+- Bank reconciliation (`/bank-reconciliation`): import a CSV statement (date, description, reference, amount), match
+  automatically or by hand, book bank-only items through an approved journal, then mark the statement reconciled.
+- Approval limits (`/approval-limits`, Owner): per-action limits and time-bound delegation.
+- Product versions: Payment in advance (hold until due, or prepay principal).
+- Existing databases: run Alembic `0005_phase8` (or start the API once).
 <!-- __SEED_ACCOUNTS__ -->

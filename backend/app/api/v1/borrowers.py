@@ -710,13 +710,29 @@ async def borrower_history(
     current_user: CurrentUser = Depends(require_permission("borrowers", "view")),
     db: AsyncSession = Depends(get_db),
 ):
-    """FR-BOR-011: change timeline now; loans, repayments and assessments join in later phases."""
+    """FR-BOR-011: change timeline, loans (with applications), repayments and credit assessments."""
+    from app.models.ledger import Repayment
+    from app.models.origination import CreditAssessment, Loan, LoanApplication
     b = await _load(db, borrower_id, current_user)
     names = {u.id: u.username for u in (await db.execute(select(User))).scalars().all()}
     logs = (await db.execute(select(AuditLog).where(AuditLog.entity_type == "Borrower", AuditLog.entity_id == str(b.id))
                              .order_by(AuditLog.seq.desc()).limit(200))).scalars().all()
+    loan_rows = (await db.execute(select(Loan).where(Loan.borrower_id == b.id).order_by(Loan.created_at.desc()))).scalars().all()
+    loans = [{"id": str(l.id), "account_no": l.account_no, "status": l.status, "principal": str(l.principal), "currency": l.currency,
+              "term": l.term, "created_at": l.created_at.isoformat()} for l in loan_rows]
+    acct_no = {l.id: l.account_no for l in loan_rows}
+    rep_rows = (await db.execute(select(Repayment).where(Repayment.loan_id.in_(list(acct_no) or [uuid.UUID(int=0)]))
+                                 .order_by(Repayment.value_date.desc(), Repayment.created_at.desc()).limit(200))).scalars().all()
+    reps = [{"id": str(r.id), "receipt_no": r.receipt_no, "loan_id": str(r.loan_id), "account_no": acct_no.get(r.loan_id),
+             "value_date": r.value_date.isoformat(), "amount": str(r.amount), "currency": r.currency, "method": r.method,
+             "status": r.status} for r in rep_rows]
+    ca_rows = (await db.execute(select(CreditAssessment, LoanApplication).join(LoanApplication, LoanApplication.id == CreditAssessment.application_id)
+                                .where(LoanApplication.borrower_id == b.id).order_by(CreditAssessment.created_at.desc()))).all()
+    assessments = [{"id": str(c.id), "application_id": str(a.id), "application": a.reference, "version_no": c.version_no, "status": c.status,
+                    "risk_grade": c.risk_grade, "dsr_pct": str(c.dsr_pct) if c.dsr_pct is not None else None,
+                    "created_at": c.created_at.isoformat()} for c, a in ca_rows]
     return ok({
         "timeline": [{"action": l.action, "by": names.get(l.user_id), "role_code": l.role_code, "reason": l.reason,
                       "at": l.created_at.isoformat()} for l in logs],
-        "loans": [], "repayments": [], "assessments": [],
+        "loans": loans, "repayments": reps, "assessments": assessments,
     })

@@ -88,6 +88,8 @@ class User(Base, UUIDMixin, TimestampMixin):
     # FR-AUTH-006: approval limits per user and currency
     approval_limit_usd: Mapped[Decimal] = mapped_column(Numeric(15, 4), default=Decimal("0"), nullable=False)
     approval_limit_khr: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=Decimal("0"), nullable=False)
+    # FR-AUTH-006 (phase 8): limits by action in USD equivalent, e.g. {"WAIVER": "200", "WRITE_OFF": "5000"}; absent = no limit
+    action_limits: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=True)
     # FR-AUTH-010: lockout after repeated failures
     locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # FR-AUTH-007 / BR-SEC-002: a financial role takes effect only after Business Owner approval

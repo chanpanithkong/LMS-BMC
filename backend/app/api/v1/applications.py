@@ -888,10 +888,10 @@ async def submit_assessment(app_id: uuid.UUID, request: Request,
 
 
 # ----------------------------------------------------------------------------- approval (CRA)
-def _limit(user: CurrentUser, currency: str) -> Optional[Decimal]:
-    if user.role_code == "SUPER_ADMIN":
-        return None  # unlimited bootstrap account
-    return Decimal(user.user.approval_limit_usd if currency == "USD" else user.user.approval_limit_khr)
+async def _limit(db, user: CurrentUser, currency: str) -> Optional[Decimal]:
+    """Own limit, or a higher one delegated for loan approval (FR-AUTH-006)."""
+    from app.services.authority import limit_for
+    return await limit_for(db, user, "LOAN_APPROVAL", currency)
 
 
 def _sod_check(a: LoanApplication, user: CurrentUser) -> None:
@@ -939,7 +939,7 @@ async def decide(app_id: uuid.UUID, payload: DecisionIn, request: Request,
         raise unprocessable("ERR_VALIDATION_FAILED", "Add at least one condition", "សូមបន្ថែមលក្ខខណ្ឌយ៉ាងហោចណាស់មួយ",
                             [{"field": "conditions", "code": "REQUIRED"}])
     sub = [x for x in a.assessments if x.status == "SUBMITTED"]
-    limit = _limit(current_user, a.currency)
+    limit = await _limit(db, current_user, a.currency)
     level = a.approval_level + 1
     if payload.decision == "REJECT":
         outcome = "REJECTED"
@@ -1039,7 +1039,7 @@ async def approval_queue(current_user: CurrentUser = Depends(require_permission(
             s["can_decide"] = True
         except AppException as e:
             s["can_decide"], s["blocked_reason"] = False, e.message
-        limit = _limit(current_user, a.currency)
+        limit = await _limit(db, current_user, a.currency)
         amt = a.approved_amount or a.amount
         s["within_limit"] = limit is None or Decimal(amt) <= limit
         sub = [x for x in a.assessments if x.status == "SUBMITTED"]
@@ -1105,6 +1105,10 @@ async def decide_exception(app_id: uuid.UUID, exc_id: uuid.UUID, payload: Except
         raise conflict("INVALID_STATUS_TRANSITION", "This exception was already decided", "ការលើកលែងនេះត្រូវបានសម្រេចរួចហើយ")
     if a.created_by == current_user.id:
         raise sod("The application creator cannot approve its exceptions", "អ្នកបង្កើតពាក្យមិនអាចអនុម័តការលើកលែងបានទេ")
+    if payload.approve:  # FR-AUTH-006: exception approval limit by amount
+        from app.services import authority
+        await authority.check(db, current_user, "EXCEPTION", await svc.usd_equivalent(db, Decimal(a.amount), a.currency), "USD",
+                              "The application amount")
     e.status = "APPROVED" if payload.approve else "REJECTED"
     e.decided_by, e.decided_at, e.decision_reason = current_user.id, _now(), payload.reason
     await _audit(db, request, current_user, "APPROVE_EXCEPTION" if payload.approve else "REJECT_EXCEPTION", a.id,

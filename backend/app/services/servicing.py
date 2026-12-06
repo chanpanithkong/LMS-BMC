@@ -21,6 +21,7 @@ from app.models.origination import Loan
 from app.models.products import LoanProductVersion
 from app.services.common import next_document_number
 from app.services.posting import Line, cr, dr, post_journal, q2, resolve_account, reverse_journal
+from app.services.recognition import charge_income_role, interest_income_role, release_lines
 
 ZERO = Decimal("0.00")
 COMPONENT_FIELD = {"PRINCIPAL": "principal_outstanding", "INTEREST_ACCRUED": "interest_accrued", "INTEREST_DUE": "interest_due",
@@ -57,6 +58,7 @@ class Ctx:
                  user_id: Optional[uuid.UUID], product_id: Optional[uuid.UUID]):
         self.db, self.loan, self.bal, self.insts, self.user_id, self.product_id = db, loan, bal, insts, user_id, product_id
         self.tolerance = ZERO  # DPD tolerance (FR-COLL-002), set by load_ctx from settings
+        self.policy: dict = {}  # recognition policy, set by load_ctx
 
     def inst(self, no: Optional[int]) -> Optional[LoanInstallment]:
         return next((i for i in self.insts if i.no == no), None)
@@ -88,8 +90,12 @@ async def load_ctx(db: AsyncSession, loan: Loan, user_id: Optional[uuid.UUID]) -
     insts = list((await db.execute(select(LoanInstallment).where(LoanInstallment.loan_id == loan.id,
                                                                  LoanInstallment.schedule_version == bal.schedule_version)
                                    .order_by(LoanInstallment.no))).scalars().all())
+    from app.services.common import get_system_settings
+    from app.services.recognition import policy_from
     ctx = Ctx(db, loan, bal, insts, user_id, await product_id_of(db, loan))
-    ctx.tolerance = await dpd_tolerance(db)
+    extra = (await get_system_settings(db)).extra or {}
+    ctx.tolerance = q2(Decimal(str((extra.get("collections") or {}).get("dpd_tolerance", "0"))))
+    ctx.policy = policy_from(extra)  # recognition policy (FR-ACC-006, FR-PEN-009)
     return ctx
 
 
@@ -117,9 +123,10 @@ async def accrue(ctx: Ctx, to_date: date) -> Decimal:
             rows.append((i.no, delta))
             total += delta
     if rows:
+        inc = interest_income_role(ctx)
         j = await ctx.journal(to_date, "ACCRUAL", None, f"Interest accrual to {to_date.isoformat()}",
-                              [dr("INTEREST_RECEIVABLE", total), cr("INTEREST_INCOME", total)] if total > 0
-                              else [dr("INTEREST_INCOME", -total), cr("INTEREST_RECEIVABLE", -total)])
+                              [dr("INTEREST_RECEIVABLE", total), cr(inc, total)] if total > 0
+                              else [dr(inc, -total), cr("INTEREST_RECEIVABLE", -total)])
         for no, delta in rows:
             ctx.txn("INTEREST_ACCRUED", "INTEREST_ACCRUED", delta, to_date, "ACCRUAL", installment_no=no, journal_id=j.id if j else None)
     if ctx.bal.accrued_to is None or to_date > ctx.bal.accrued_to:
@@ -137,9 +144,10 @@ async def bill_due(ctx: Ctx, up_to: date) -> int:
         diff = scheduled - accrued
         j = None
         if diff:
+            inc = interest_income_role(ctx)
             j = await ctx.journal(i.due_date, "BILLING", None, f"Interest billed for installment {i.no} (accrual true-up)",
-                                  [dr("INTEREST_RECEIVABLE", diff), cr("INTEREST_INCOME", diff)] if diff > 0
-                                  else [dr("INTEREST_INCOME", -diff), cr("INTEREST_RECEIVABLE", -diff)])
+                                  [dr("INTEREST_RECEIVABLE", diff), cr(inc, diff)] if diff > 0
+                                  else [dr(inc, -diff), cr("INTEREST_RECEIVABLE", -diff)])
         jid = j.id if j else None
         if accrued:
             ctx.txn("INTEREST_DUE", "INTEREST_ACCRUED", -accrued, i.due_date, "BILLING", installment_no=i.no, journal_id=jid)
@@ -150,15 +158,17 @@ async def bill_due(ctx: Ctx, up_to: date) -> int:
     return n
 
 
-async def charge(ctx: Ctx, no: int, component: str, amount: Decimal, value_date: date, reason: str) -> None:
-    """Fee or penalty charged against an installment (penalty rules arrive with phase 5; used by tests and adjustments)."""
+async def charge(ctx: Ctx, no: int, component: str, amount: Decimal, value_date: date, reason: str,
+                 code: Optional[str] = None) -> None:
+    """Fee or penalty charged against an installment. `code` selects the fee recognition treatment (FR-PEN-009)."""
     i = ctx.inst(no)
+    income = charge_income_role(ctx, component, code)
     if component == "FEE":
         i.fee = q2(i.fee + amount)
-        lines = [dr("FEE_RECEIVABLE", amount), cr("FEE_INCOME", amount)]
+        lines = [dr("FEE_RECEIVABLE", amount), cr(income, amount)]
     else:
         i.penalty = q2(i.penalty + amount)
-        lines = [dr("PENALTY_RECEIVABLE", amount), cr("PENALTY_INCOME", amount)]
+        lines = [dr("PENALTY_RECEIVABLE", amount), cr(income, amount)]
     j = await ctx.journal(value_date, f"{component}_CHARGE", None, f"{component.title()} charged on installment {no}: {reason}", lines)
     ctx.txn(f"{component}_CHARGED", component, amount, value_date, f"{component}_CHARGE", installment_no=no, journal_id=j.id, note=reason)
 
@@ -214,6 +224,8 @@ async def apply_payment(ctx: Ctx, rep: Repayment) -> None:
         lines.append(cr(role, amt))
     if left > 0:
         lines.append(cr("UNAPPLIED", left))
+    # recognition: what was held in suspense becomes income as it is collected (FR-ACC-006, FR-PEN-009)
+    lines += await release_lines(ctx, {comp: by_role.get(ALLOC[comp][3], ZERO) for comp in ("INTEREST", "FEE", "PENALTY")})
     j = await ctx.journal(rep.value_date, "REPAYMENT", rep.id,
                           f"{'Unapplied funds applied' if internal else 'Repayment'} {rep.receipt_no}", lines)
     jid = j.id if j else None

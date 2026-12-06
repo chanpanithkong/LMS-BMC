@@ -135,6 +135,8 @@ class LoanBalance(Base, UUIDMixin, TimestampMixin):
     activated_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     schedule_from: Mapped[Optional[date]] = mapped_column(Date, nullable=True)  # effective date of the current schedule version
     last_seq: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # FR-ACC-006 (phase 8): accounting recognition state; interest accrues contractually but income goes to suspense
+    accrual_suspended: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
 
 
 class LoanBalanceSnapshot(Base, UUIDMixin, TimestampMixin):

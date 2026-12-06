@@ -15,6 +15,7 @@ export interface VersionDraft {
   collateral_required: boolean; collateral_coverage: string; guarantor_required: boolean; min_age: string; max_age: string;
   min_income: string; borrower_types: string[]; required_documents: string[]; early_allowed: boolean; early_notice: string;
   early_fee_pct: string; resched_allowed: boolean; write_off_days: string;
+  advance_rule: string; prepay_option: string;
 }
 
 const VALID: Record<string, readonly string[]> = {
@@ -48,6 +49,7 @@ export function draftFromVersion(v: any | null): VersionDraft {
     required_documents: v?.required_documents ?? ["ID"], early_allowed: v?.early_repayment?.allowed ?? true,
     early_notice: s(v?.early_repayment?.notice_days, "7"), early_fee_pct: s(v?.early_repayment?.fee_pct, "0"),
     resched_allowed: v?.rescheduling?.allowed ?? true, write_off_days: s(v?.delinquency?.write_off_days, "360"),
+    advance_rule: s(v?.delinquency?.waterfall?.advance, "HOLD_UNAPPLIED"), prepay_option: s(v?.delinquency?.waterfall?.prepay_option, "REDUCE_TERM"),
   };
 }
 
@@ -73,7 +75,9 @@ export function versionPayload(d: VersionDraft, base: any | null): Record<string
     required_documents: d.required_documents,
     early_repayment: { ...(base?.early_repayment ?? {}), allowed: d.early_allowed, notice_days: Number(d.early_notice || 0), fee_pct: d.early_fee_pct },
     rescheduling: { ...(base?.rescheduling ?? {}), allowed: d.resched_allowed },
-    delinquency: { ...(base?.delinquency ?? { par_buckets: [1, 30, 60, 90, 180] }), write_off_days: Number(d.write_off_days || 0) },
+    delinquency: { ...(base?.delinquency ?? { par_buckets: [1, 30, 60, 90, 180] }), write_off_days: Number(d.write_off_days || 0),
+      waterfall: { components: ["PENALTY", "FEE", "INTEREST", "PRINCIPAL"], installments: "OLDEST_FIRST", ...(base?.delinquency?.waterfall ?? {}),
+        advance: d.advance_rule, prepay_option: d.prepay_option } },
   };
 }
 
@@ -172,6 +176,10 @@ export function VersionForm({ d, onChange }: { d: VersionDraft; onChange: (d: Ve
         <F label="Penalty % per day"><Input type="number" step="0.001" min="0" value={d.penalty_daily_pct} onChange={(e) => set("penalty_daily_pct", e.target.value)} /></F>
         <F label="Penalty grace days"><Input type="number" min="0" value={d.penalty_grace_days} onChange={(e) => set("penalty_grace_days", e.target.value)} /></F>
         <F label="Write-off after days overdue"><Input type="number" min="0" value={d.write_off_days} onChange={(e) => set("write_off_days", e.target.value)} /></F>
+        <F label="Payment in advance"><Select value={d.advance_rule} onChange={(e) => set("advance_rule", e.target.value)}>
+          <option value="HOLD_UNAPPLIED">{tr("Hold until due")}</option><option value="PREPAY_PRINCIPAL">{tr("Prepay principal")}</option></Select></F>
+        {d.advance_rule === "PREPAY_PRINCIPAL" && <F label="After a prepayment"><Select value={d.prepay_option} onChange={(e) => set("prepay_option", e.target.value)}>
+          <option value="REDUCE_TERM">{tr("Reduce the term")}</option><option value="REDUCE_INSTALLMENT">{tr("Reduce the installment")}</option></Select></F>}
         <label className="flex items-center gap-2 text-xs khmer-safe"><input type="checkbox" checked={d.early_allowed} onChange={(e) => set("early_allowed", e.target.checked)} /> {tr("Early repayment allowed")}</label>
         <F label="Notice days"><Input type="number" min="0" value={d.early_notice} onChange={(e) => set("early_notice", e.target.value)} /></F>
         <F label="Early repayment fee %"><Input type="number" step="0.01" min="0" value={d.early_fee_pct} onChange={(e) => set("early_fee_pct", e.target.value)} /></F>

@@ -652,9 +652,8 @@ async def approve_modification(mid: uuid.UUID, payload: NoteIn, request: Request
     loan = await _loan(db, m.loan_id, current_user)
     bal = (await db.execute(select(LoanBalance).where(LoanBalance.loan_id == loan.id))).scalar_one()
     usd = await usd_equivalent(db, bal.principal_outstanding, loan.currency)
-    if current_user.role_code not in ("SUPER_ADMIN", "OWNER") and Decimal(current_user.user.approval_limit_usd or 0) < usd:
-        raise AppException(403, "APPROVAL_LIMIT_EXCEEDED", f"The outstanding principal ({usd} USD) exceeds your approval limit",
-                           "ចំនួនលើសដែនកំណត់អនុម័តរបស់អ្នក")
+    from app.services import authority
+    await authority.check(db, current_user, "RESTRUCTURE", usd, "USD", "The outstanding principal")  # FR-AUTH-006
     if (m.comparison or {}).get("policy_exceptions") and not current_user.has_permission("exceptions", "approve"):
         raise AppException(403, "EXCEPTION_AUTHORITY_REQUIRED", "The request breaks product rescheduling rules; exception authority is required",
                            "សំណើនេះផ្ទុយនឹងលក្ខខណ្ឌផលិតផល ត្រូវការសិទ្ធិអនុម័តករណីលើកលែង")

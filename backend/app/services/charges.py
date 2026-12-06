@@ -97,13 +97,13 @@ async def _charge_row(ctx: svc.Ctx, no: int, kind: str) -> PenaltyCharge:
 async def reduce_charge(ctx: svc.Ctx, no: int, component: str, amount: Decimal, value_date: date, txn_type: str,
                         source_type: str, reason: str, source_id=None):
     """Lower an installment's unpaid fee or penalty (recalculation, waiver): contra income, receivable reduced."""
+    from app.services.recognition import reduction_lines
     i = ctx.inst(no)
     if component == "FEE":
         i.fee = q2(i.fee - amount)
-        lines = [dr("FEE_INCOME", amount), cr("FEE_RECEIVABLE", amount)]
     else:
         i.penalty = q2(i.penalty - amount)
-        lines = [dr("PENALTY_INCOME", amount), cr("PENALTY_RECEIVABLE", amount)]
+    lines = await reduction_lines(ctx, component, amount)  # suspense first, then income (FR-PEN-009)
     j = await ctx.journal(value_date, source_type, source_id, f"{component.title()} reduced on installment {no}: {reason}", lines)
     ctx.txn(txn_type, component, -amount, value_date, source_type, source_id, installment_no=no, journal_id=j.id if j else None,
             note=reason[:300])
@@ -127,7 +127,7 @@ async def recalc_penalties(ctx: svc.Ctx, as_of: date, reason: str = "Daily calcu
             target = pen if kind == "PENALTY_INTEREST" else fee
             delta = q2(target - pc.charged)
             if delta > 0:
-                await svc.charge(ctx, i.no, comp, delta, as_of, f"{kind.replace('_', ' ').lower()} to {upto.isoformat()}")
+                await svc.charge(ctx, i.no, comp, delta, as_of, f"{kind.replace('_', ' ').lower()} to {upto.isoformat()}", kind)
                 pc.charged = q2(pc.charged + delta)
                 net += delta
             elif delta < 0:

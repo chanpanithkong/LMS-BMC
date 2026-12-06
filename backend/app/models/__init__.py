@@ -40,6 +40,9 @@ from app.models.servicing import (  # noqa: F401
 from app.models.migration import MigrationBatch  # noqa: F401
 from app.models.gateway import GatewayPayment, GatewaySettlement, PaymentProvider  # noqa: F401
 from app.models.portal import PortalAccount, PortalOtp  # noqa: F401
+from app.models.finance import (  # noqa: F401
+    ApprovalDelegation, BankMatch, BankStatement, BankStatementLine, ProvisionLine, ProvisionPolicy, ProvisionRun,
+)
 from app.models.pawn import PawnDisposal, PawnIncident, PawnInspection, PawnTicket, PawnVaultCount  # noqa: F401
 # __MODULE_MODEL_IMPORTS__  (add: from app.models.<module> import ...)
 

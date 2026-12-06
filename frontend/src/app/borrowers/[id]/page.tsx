@@ -11,6 +11,7 @@ import { useAuth } from "@/components/auth-provider";
 import { apiFetch, getApiBase } from "@/lib/api";
 import { ADDRESS_PARTS, ID_TYPE_LABEL, LABELS, addressLine, errorText, fmtDate, fmtDateTime, fmtMoney, lmsTone } from "@/lib/lms";
 import { Badge, Button, Card, Input, Modal, Section, Select } from "@/components/ui";
+import { StatusBadge } from "@/components/lms-ui";
 import { BorrowerConsentPanel } from "@/components/lifecycle";
 
 interface Contact { id: string; kind: string; name: string; relationship: string; phone: string; position?: string; id_masked?: string }
@@ -31,6 +32,8 @@ interface Borrower {
 }
 interface Category { code: string; name_en: string; name_km?: string; classification: string }
 interface Timeline { action: string; by?: string; role_code?: string; reason?: string; at: string }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type HistoryRows = { loans: any[]; repayments: any[]; assessments: any[] };
 
 const TABS = [
   { key: "profile", label: "Profile", icon: User },
@@ -69,6 +72,7 @@ export default function BorrowerProfilePage() {
   const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("profile");
   const [fullId, setFullId] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<Timeline[]>([]);
+  const [hist, setHist] = useState<HistoryRows>({ loans: [], repayments: [], assessments: [] });
   const [categories, setCategories] = useState<Category[]>([]);
   const [modal, setModal] = useState<null | "edit" | "status" | "dup" | "income" | "liability" | "contact" | "note" | "upload">(null);
   const [form, setForm] = useState<Record<string, string>>({});
@@ -89,7 +93,7 @@ export default function BorrowerProfilePage() {
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    if (tab === "history") apiFetch<{ timeline: Timeline[] }>(`/borrowers/${id}/history`).then((h) => setTimeline(h.timeline)).catch(() => setTimeline([]));
+    if (tab === "history") apiFetch<{ timeline: Timeline[] } & HistoryRows>(`/borrowers/${id}/history`).then((h) => { setTimeline(h.timeline); setHist(h); }).catch(() => setTimeline([]));
     if (tab === "documents" && can("documents", "view") && categories.length === 0)
       apiFetch<Category[]>("/document-categories").then(setCategories).catch(() => setCategories([]));
   }, [tab, id, can, categories.length]);
@@ -408,9 +412,41 @@ export default function BorrowerProfilePage() {
               {timeline.length === 0 && <li className="text-xs text-muted-foreground">{tr("No history")}</li>}
             </ol>
           </Section>
-          <Section title="Loans and repayments">
-            <p className="text-sm text-muted-foreground khmer-safe">{tr("Loan, repayment and credit assessment history appears here once those modules are delivered (phase 3).")}</p>
-          </Section>
+          <div className="space-y-5">
+            <Section title="Loans">
+              <ul className="divide-y divide-border text-sm">
+                {hist.loans.map((l) => (
+                  <li key={l.id} className="flex items-center justify-between gap-2 py-2">
+                    <Link href={`/loans/${l.id}`} className="font-mono text-xs text-primary">{l.account_no}</Link>
+                    <span className="flex items-center gap-2 text-xs"><span className="font-mono">{fmtMoney(l.principal, l.currency)}</span><StatusBadge status={l.status} /></span>
+                  </li>
+                ))}
+                {hist.loans.length === 0 && <li className="py-2 text-xs text-muted-foreground">{tr("No loans")}</li>}
+              </ul>
+            </Section>
+            <Section title="Repayments">
+              <ul className="divide-y divide-border text-sm">
+                {hist.repayments.slice(0, 20).map((r) => (
+                  <li key={r.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                    <span><span className="font-mono">{r.receipt_no}</span> · {fmtDate(r.value_date)} · {r.account_no}</span>
+                    <span className="flex items-center gap-2"><span className="font-mono">{fmtMoney(r.amount, r.currency)}</span><StatusBadge status={r.status} /></span>
+                  </li>
+                ))}
+                {hist.repayments.length === 0 && <li className="py-2 text-xs text-muted-foreground">{tr("No repayments")}</li>}
+              </ul>
+            </Section>
+            <Section title="Credit assessments">
+              <ul className="divide-y divide-border text-sm">
+                {hist.assessments.map((c) => (
+                  <li key={c.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+                    <Link href={`/applications/${c.application_id}`} className="font-mono text-primary">{c.application ?? "—"} · v{c.version_no}</Link>
+                    <span>{c.risk_grade ? `${tr("Grade")} ${c.risk_grade}` : ""}{c.dsr_pct ? ` · DSR ${c.dsr_pct} %` : ""} · {fmtDate(c.created_at)}</span>
+                  </li>
+                ))}
+                {hist.assessments.length === 0 && <li className="py-2 text-xs text-muted-foreground">{tr("No credit assessments")}</li>}
+              </ul>
+            </Section>
+          </div>
         </div>
       )}
 

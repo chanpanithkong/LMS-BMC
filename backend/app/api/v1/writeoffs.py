@@ -184,6 +184,10 @@ async def approve_write_off(wid: uuid.UUID, payload: NoteIn, request: Request,
         if (await get_period(db, today)).status != "OPEN":
             raise conflict("PERIOD_CLOSED", "The accounting period of today is closed", "គ្រាគណនេយ្យបានបិទ")
         ctx = await svc.load_ctx(db, loan, current_user.id)
+        from app.services import authority
+        from app.services.origination import usd_equivalent
+        await authority.check(db, current_user, "WRITE_OFF", await usd_equivalent(db, Decimal(wsvc.outstanding(ctx)["total"]), loan.currency),
+                              "USD", "The write-off")  # FR-AUTH-006
         result = await wsvc.execute(ctx, w, today)
         await lc._status(ctx, "WRITTEN_OFF", f"Write-off {w.number}: {w.reason}"[:500])
         w.status, w.decided_by, w.decided_at, w.decision_note = "EXECUTED", current_user.id, _now(), payload.comment

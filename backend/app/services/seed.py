@@ -444,6 +444,9 @@ CHART_OF_ACCOUNTS = [
     ("1100", "Loans receivable - principal", "ឥណទានត្រូវទទួល - ប្រាក់ដើម", "ASSET"),
     ("1110", "Interest receivable", "ការប្រាក់ត្រូវទទួល", "ASSET"),
     ("1120", "Fees and penalties receivable", "កម្រៃ និងប្រាក់ពិន័យត្រូវទទួល", "ASSET"),
+    ("1115", "Interest in suspense", "ការប្រាក់ព្យួរទុក", "CONTRA_ASSET"),
+    ("1125", "Fees in suspense", "កម្រៃព្យួរទុក", "CONTRA_ASSET"),
+    ("1126", "Penalties in suspense", "ប្រាក់ពិន័យព្យួរទុក", "CONTRA_ASSET"),
     ("1190", "Allowance for loan losses", "សំវិធានធនសម្រាប់ការខាតបង់ឥណទាន", "CONTRA_ASSET"),
     ("1200", "Collateral held for sale", "ទ្រព្យធានាកាន់កាប់សម្រាប់លក់", "ASSET"),
     ("2000", "Accounts payable", "គណនីត្រូវបង់", "LIABILITY"),
@@ -470,6 +473,9 @@ DEFAULT_MAPPINGS = {
 # Phase 7 roles, added to existing installations when missing (write-off and recovery, §11.6 examples 7-8)
 PHASE7_MAPPINGS = {"LOAN_LOSS_ALLOWANCE": "1190", "WRITE_OFF_EXPENSE": "5100", "RECOVERY_INCOME": "4300",
                    "WRITTEN_OFF_MEMO": "9000", "WRITTEN_OFF_MEMO_CONTRA": "9010"}
+# Phase 8: recognition (FR-ACC-006, FR-PEN-009) and provisioning (FR-ACC-008, §12.2 row 15)
+PHASE8_MAPPINGS = {"INTEREST_SUSPENSE": "1115", "FEE_SUSPENSE": "1125", "PENALTY_SUSPENSE": "1126",
+                   "DEFERRED_FEE_INCOME": "2110", "IMPAIRMENT_EXPENSE": "5000"}
 
 
 async def seed_accounting(db: AsyncSession) -> None:
@@ -485,7 +491,7 @@ async def seed_accounting(db: AsyncSession) -> None:
     # §20.7: opening balances are posted against the migration suspense account, which must net to zero
     if not (await db.execute(select(AccountMapping).where(AccountMapping.key == "MIGRATION_SUSPENSE"))).scalars().first():
         db.add(AccountMapping(key="MIGRATION_SUSPENSE", account_code="2900"))
-    for key, code in PHASE7_MAPPINGS.items():
+    for key, code in {**PHASE7_MAPPINGS, **PHASE8_MAPPINGS}.items():
         if not (await db.execute(select(AccountMapping).where(AccountMapping.key == key))).scalars().first():
             db.add(AccountMapping(key=key, account_code=code))
     await db.flush()

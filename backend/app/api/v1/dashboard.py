@@ -49,9 +49,17 @@ async def dashboard_summary(
             mine = (await db.execute(select(func.count(CollectionCase.id)).where(CollectionCase.status == "OPEN",
                                                                                  CollectionCase.assigned_to == current_user.id))).scalar_one()
             kpis.insert(0, {"key": "my_cases", "label": "My overdue accounts", "value": mine, "format": "number", "href": "/collections"})
+    role_panel = None  # FR-DSH-002 / FR-DSH-004 (phase 8)
+    if current_user.role_code == "LOANOFF":
+        from app.services.dashboards import officer
+        role_panel = await officer(db, current_user.id)
+    elif current_user.role_code == "CASHIER":
+        from app.services.dashboards import cashier
+        role_panel = await cashier(db, current_user.id, branch_scope(current_user), currency.upper())
     return ok(
         {
             "kpis": kpis,
+            "role_panel": role_panel,
             "series": portfolio["trend"] if portfolio else [],
             "portfolio": portfolio,
             "recent_activity": [

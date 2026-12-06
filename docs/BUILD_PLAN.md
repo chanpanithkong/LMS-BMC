@@ -11,6 +11,7 @@ Phases follow SRS Section 21. Each phase is delivered tested and runnable; `docs
 | 5 | DPD / PAR, collections, penalties and waivers, settlement and closure, rescheduling, reports RPT-01..30 / 42, dashboards, notifications; refunds, statements, financial statements | **Delivered** |
 | 6 | Hardening: load / security / restore tests, migration, UAT, pilot | **Delivered** (system side; staging runs and sign-offs pending) |
 | 7 | Pawn lending (FR-PWN-001..007), write-off and recovery, payment gateway, borrower self-service portal, phase 6 backlog | **Delivered** |
+| 8 | Provisioning (FR-ACC-008, RPT-38), accrual suspension (FR-ACC-006), fee recognition (FR-PEN-009), bank reconciliation (FR-ACC-010), advance-payment rule (FR-PAY-005), action limits and delegation (FR-AUTH-006), officer and cashier dashboards (FR-DSH-002/004), borrower history (FR-BOR-011) | **Delivered** |
 
 ## Phase 1–2 decisions (also in TRACEABILITY notes)
 - `SUPER_ADMIN` is an installation account only; day-to-day administration uses the SRS `SYSADMIN` role.
@@ -84,4 +85,28 @@ Phases follow SRS Section 21. Each phase is delivered tested and runnable; `docs
 ## After phase 7
 1. Go-live activities from phase 6 (staging runs, UAT, pilot) still apply.
 2. Live SMS gateway for portal codes and reminders; a real payment provider's onboarding (secret exchange, IP allow-list).
-3. Provisioning policy (FR-ACC-008), refinancing execution, bank statement matching, credit bureau.
+3. Refinancing execution, credit bureau (delivered in phase 8: provisioning and bank statement matching).
+
+## Phase 8 decisions (also in TRACEABILITY notes)
+- Provisioning policy is versioned and maker-checker (accountant prepares, another user approves); a version applies only from a
+  future or current effective date, past runs are never recalculated. Classes are by DPD with a rate each; restructured loans
+  (an executed modification) sit at least in the configured class. Base: principal, or principal plus interest receivable.
+  Each run posts only the change against the allowance held (Dr 5000 Impairment expense / Cr 1190 Allowance, or the reverse),
+  per currency and branch; runs are in date order and can be reversed (latest first). Seeded rates are illustrative (V-09).
+- Accrual suspension: from the configured DPD, new interest, fee and penalty income goes to contra-asset suspense accounts
+  (1115, 1125, 1126); optionally the already recognised accruals move there too. Collections release suspense to income inside
+  the payment journal, so a reversal mirrors it. Write-off clears unrecognised suspense before the allowance.
+- Fee recognition per fee code: when charged (default), when collected (through suspense), or deferred (upfront product fees
+  only; 2110 Deferred fee income, amortised straight line to the last due date by end of day; remainder on closure).
+- Bank reconciliation: CSV statement per bank account and period (balanced, no overlap); auto-match on exact amount within
+  3 days, reference as tie-break; manual match may combine ledger lines; bank-only items become a manual journal that another
+  user approves; a statement closes only when every line is cleared and the difference is zero.
+- Approval limits: loan approval keeps the USD/KHR limits; other actions take a per-user USD-equivalent limit or the role
+  default. A delegation (max 90 days) lets the acting approver use the higher of the two limits; SoD rules still apply.
+- Advance payments: product rule HOLD_UNAPPLIED (default) or PREPAY_PRINCIPAL (excess after dues prepays principal with the
+  product's REDUCE_TERM or REDUCE_INSTALLMENT option, same as a prepayment).
+- Officer dashboard counts records the officer created (borrowers, applications) and loans from those applications.
+
+## After phase 8
+1. Accountant confirms provisioning classes/rates (V-09) and recognition settings (V-10) before the first live run.
+2. Refinancing execution, tranches, variable-rate repricing, capitalisation and credit bureau remain out of scope.
