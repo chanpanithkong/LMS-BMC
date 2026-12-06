@@ -54,21 +54,23 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [lang, setLangState] = useState<Lang>(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("app.lang");
-      if (saved === "km" || saved === "en") return saved;
-    }
-    return "en";
-  });
+  // Saved language and branch are read after mount: reading localStorage during the first render made the client
+  // differ from the server HTML (React hydration error #418 when Khmer was saved).
+  const [lang, setLangState] = useState<Lang>("en");
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [exchangeRate, setExchangeRate] = useState<number>(4050);
   const [branches, setBranches] = useState<BranchOption[]>([]);
-  const [activeBranchId, setActiveBranchIdState] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("app.branch") || "";
+  const [activeBranchId, setActiveBranchIdState] = useState<string>("");
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("app.lang");
+      if (saved === "km" || saved === "en") setLangState(saved);
+      setActiveBranchIdState(localStorage.getItem("app.branch") || "");
+    } catch {
+      // ignore
     }
-    return "";
-  });
+    setPrefsLoaded(true);
+  }, []);
   const pathname = usePathname();
   const router = useRouter();
 
@@ -123,12 +125,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setCurrentLang(lang);
+    if (!prefsLoaded) return;
     try {
       localStorage.setItem("app.lang", lang);
     } catch {
       // ignore
     }
-  }, [lang]);
+  }, [lang, prefsLoaded]);
 
   useEffect(() => {
     refreshProfile();
