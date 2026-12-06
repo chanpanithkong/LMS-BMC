@@ -24,7 +24,8 @@ from app.services.posting import Line, cr, dr, post_journal, q2, resolve_account
 
 ZERO = Decimal("0.00")
 COMPONENT_FIELD = {"PRINCIPAL": "principal_outstanding", "INTEREST_ACCRUED": "interest_accrued", "INTEREST_DUE": "interest_due",
-                   "FEE": "fees_outstanding", "PENALTY": "penalties_outstanding", "UNAPPLIED": "unapplied"}
+                   "FEE": "fees_outstanding", "PENALTY": "penalties_outstanding", "UNAPPLIED": "unapplied",
+                   "WRITTEN_OFF": "written_off"}
 # Waterfall component -> (installment amount field, paid field, ledger component, receivable posting role)
 ALLOC = {"PENALTY": ("penalty", "penalty_paid", "PENALTY", "PENALTY_RECEIVABLE"),
          "FEE": ("fee", "fee_paid", "FEE", "FEE_RECEIVABLE"),
@@ -55,6 +56,7 @@ class Ctx:
     def __init__(self, db: AsyncSession, loan: Loan, bal: LoanBalance, insts: list[LoanInstallment],
                  user_id: Optional[uuid.UUID], product_id: Optional[uuid.UUID]):
         self.db, self.loan, self.bal, self.insts, self.user_id, self.product_id = db, loan, bal, insts, user_id, product_id
+        self.tolerance = ZERO  # DPD tolerance (FR-COLL-002), set by load_ctx from settings
 
     def inst(self, no: Optional[int]) -> Optional[LoanInstallment]:
         return next((i for i in self.insts if i.no == no), None)
@@ -86,7 +88,15 @@ async def load_ctx(db: AsyncSession, loan: Loan, user_id: Optional[uuid.UUID]) -
     insts = list((await db.execute(select(LoanInstallment).where(LoanInstallment.loan_id == loan.id,
                                                                  LoanInstallment.schedule_version == bal.schedule_version)
                                    .order_by(LoanInstallment.no))).scalars().all())
-    return Ctx(db, loan, bal, insts, user_id, await product_id_of(db, loan))
+    ctx = Ctx(db, loan, bal, insts, user_id, await product_id_of(db, loan))
+    ctx.tolerance = await dpd_tolerance(db)
+    return ctx
+
+
+async def dpd_tolerance(db: AsyncSession) -> Decimal:
+    from app.services.common import get_system_settings
+    s = await get_system_settings(db)
+    return q2(Decimal(str(((s.extra or {}).get("collections") or {}).get("dpd_tolerance", "0"))))
 
 
 # ----------------------------------------------------------------------------- accrual and billing (WF-10 steps 2-3)
@@ -100,7 +110,7 @@ async def accrue(ctx: Ctx, to_date: date) -> Decimal:
             continue
         length = max((i.due_date - i.period_start).days, 1)
         elapsed = min(max((min(to_date, i.due_date) - i.period_start).days, 0), length)
-        target = q2(i.interest * elapsed / length)
+        target = q2((i.interest - i.carried_interest) * elapsed / length)
         delta = q2(target - i.interest_accrued)
         if delta:
             i.interest_accrued = target
@@ -123,7 +133,7 @@ async def bill_due(ctx: Ctx, up_to: date) -> int:
     for i in ctx.insts:
         if i.billed or i.due_date > up_to:
             continue
-        accrued, scheduled = q2(i.interest_accrued), q2(i.interest)
+        accrued, scheduled = q2(i.interest_accrued), q2(i.interest - i.carried_interest)
         diff = scheduled - accrued
         j = None
         if diff:
@@ -242,7 +252,7 @@ async def unapply_payment(ctx: Ctx, rep: Repayment, reason: str) -> None:
         if a.reversed:
             continue
         a.reversed = True
-        if a.component in ALLOC:
+        if a.component in ALLOC and a.installment_no is not None:
             i = ctx.inst(a.installment_no)
             paid = ALLOC[a.component][1]
             setattr(i, paid, q2(getattr(i, paid) - a.amount))
@@ -273,6 +283,10 @@ async def apply_unapplied(ctx: Ctx, as_of: date) -> Optional[Repayment]:
 
 async def reverse_repayment(ctx: Ctx, rep: Repayment, reason: str) -> list[str]:
     """WF-09: reverse a payment; later payments are re-allocated in value-date order (§11.7). Returns receipts re-allocated."""
+    if rep.kind == "RECOVERY":  # recoveries on a written-off loan touch only the memo and recoveries income
+        await unapply_payment(ctx, rep, reason)
+        rep.status, rep.reversed_at = "REVERSED", _now()
+        return []
     later = [r for r in (await ctx.db.execute(select(Repayment).where(Repayment.loan_id == ctx.loan.id, Repayment.status == "COMPLETED",
                                                                       Repayment.id != rep.id))).scalars().all()
              if (r.value_date, r.created_at) > (rep.value_date, rep.created_at)]
@@ -300,13 +314,15 @@ def _now():
 
 
 # ----------------------------------------------------------------------------- balances (§11.4, §11.5)
-def dpd(insts: list[LoanInstallment], as_of: date, paid_override: Optional[dict] = None) -> int:
+def dpd(insts: list[LoanInstallment], as_of: date, paid_override: Optional[dict] = None, tolerance: Decimal = ZERO) -> int:
+    """FR-COLL-002: reporting date minus the due date of the oldest installment with unpaid principal + interest above
+    the configured tolerance (settings extra.collections.dpd_tolerance)."""
     for i in sorted(insts, key=lambda x: x.due_date):
         if i.due_date > as_of:
             break
         p_paid = paid_override[(i.no, "PRINCIPAL")] if paid_override is not None else i.principal_paid
         i_paid = paid_override[(i.no, "INTEREST")] if paid_override is not None else i.interest_paid
-        if q2(i.principal - p_paid) + q2(i.interest - i_paid) > 0:
+        if q2(i.principal - p_paid) + q2(i.interest - i_paid) > tolerance:
             return (as_of - i.due_date).days
     return 0
 
@@ -329,7 +345,7 @@ def cache_view(ctx: Ctx, as_of: Optional[date] = None) -> dict:
         "amount_overdue": str(amount_overdue(ctx.insts, d)), "total_due": str(due_today),
         "payoff_estimate": str(q2(b.principal_outstanding + b.interest_accrued + b.interest_due + b.fees_outstanding
                                   + b.penalties_outstanding - b.unapplied)),
-        "dpd": dpd(ctx.insts, d), "accrued_to": b.accrued_to.isoformat() if b.accrued_to else None,
+        "dpd": dpd(ctx.insts, d, tolerance=ctx.tolerance), "accrued_to": b.accrued_to.isoformat() if b.accrued_to else None,
         "next_installment": {"no": nxt.no, "due_date": nxt.due_date.isoformat(),
                              "amount": str(q2(nxt.principal + nxt.interest - nxt.principal_paid - nxt.interest_paid))} if nxt else None,
         "waterfall": b.waterfall,
@@ -368,7 +384,7 @@ async def balances_as_of(ctx: Ctx, as_of: date) -> dict:
         "interest_paid": str(q2(sum((v for (n, c), v in paid.items() if c == "INTEREST"), ZERO))),
         "fees_outstanding": str(q2(comp["FEE"])), "penalties_outstanding": str(q2(comp["PENALTY"])),
         "unapplied": str(q2(comp["UNAPPLIED"])), "amount_received": str(q2(received)),
-        "amount_overdue": str(overdue), "dpd": dpd(ctx.insts, as_of, paid), "source": "ledger",
+        "amount_overdue": str(overdue), "dpd": dpd(ctx.insts, as_of, paid, ctx.tolerance), "source": "ledger",
     }
 
 
@@ -383,13 +399,13 @@ async def snapshot(ctx: Ctx, business_date: date) -> None:
         ctx.db.add(snap)
     snap.principal_outstanding, snap.interest_accrued, snap.interest_due = b.principal_outstanding, b.interest_accrued, b.interest_due
     snap.fees_outstanding, snap.penalties_outstanding, snap.unapplied = b.fees_outstanding, b.penalties_outstanding, b.unapplied
-    snap.amount_overdue, snap.dpd = amount_overdue(ctx.insts, business_date + timedelta(days=1)), dpd(ctx.insts, business_date)
+    snap.amount_overdue, snap.dpd = amount_overdue(ctx.insts, business_date + timedelta(days=1)),         dpd(ctx.insts, business_date, tolerance=ctx.tolerance)
 
 
 # ----------------------------------------------------------------------------- reconciliation chain (§11.8)
 RECON_COMPONENTS = [("LOAN_PRINCIPAL", ("principal_outstanding",)), ("INTEREST_RECEIVABLE", ("interest_accrued", "interest_due")),
                     ("FEE_RECEIVABLE", ("fees_outstanding",)), ("PENALTY_RECEIVABLE", ("penalties_outstanding",)),
-                    ("UNAPPLIED", ("unapplied",))]
+                    ("UNAPPLIED", ("unapplied",)), ("WRITTEN_OFF_MEMO", ("written_off",))]
 
 
 async def reconcile(db: AsyncSession) -> dict:

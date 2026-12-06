@@ -86,6 +86,27 @@ async def load_object(object_key: str, storage_backend: str) -> bytes | None:
     return None
 
 
+async def delete_object(object_key: str, storage_backend: str) -> bool:
+    """FR-FIL-006 retention disposal. Returns True when the object is gone (or was already missing)."""
+    s = get_settings()
+    if storage_backend == "MINIO" and s.MINIO_ENDPOINT and s.MINIO_ACCESS_KEY and s.MINIO_SECRET_KEY:
+        scheme = "https" if s.MINIO_ENDPOINT.startswith("https://") else "http"
+        host = s.MINIO_ENDPOINT.replace("http://", "").replace("https://", "").rstrip("/")
+        try:
+            async with httpx.AsyncClient(timeout=8.0) as client:
+                hdrs = _s3_headers("DELETE", host, f"/{BUCKET}/{object_key}", b"", s.MINIO_ACCESS_KEY, s.MINIO_SECRET_KEY)
+                resp = await client.delete(f"{scheme}://{host}/{BUCKET}/{object_key}", headers=hdrs)
+                return resp.status_code in (200, 204, 404)
+        except Exception:
+            return False
+    path = Path(s.UPLOAD_DIR) / object_key
+    try:
+        path.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
 def generate_presigned_url(object_key: str, expires_seconds: int = 900) -> str | None:
     """SEC-005: Generate a 15-minute AWS SigV4 presigned GET URL for MinIO/S3 objects."""
     s = get_settings()

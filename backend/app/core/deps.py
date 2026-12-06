@@ -47,6 +47,7 @@ class CurrentUser:
 
 
 async def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> CurrentUser:
@@ -92,6 +93,8 @@ async def get_current_user(
             "can_manage": p.can_manage,
         }
 
+    from app.core.hardening import check_mfa_gate
+    check_mfa_gate(request, user.role.code, bool(user.mfa_enabled))
     return CurrentUser(user=user, role_code=user.role.code, permissions=perms)
 
 

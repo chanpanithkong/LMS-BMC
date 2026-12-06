@@ -34,6 +34,17 @@ BUSINESS_MODULES: List[str] = [
     "repayments",     # PAY/LOAN — record (C), reversal request (R) and approval (A), backdating approval (A), receipts (E)
     "cashier",        # PAY §12.6 — cashier sessions: open/close own (C,P), review variances (A)
     "accounting",     # ACC — chart, mappings, journals (C), approval (A), periods, end of day (P), reconciliation
+    "collections",    # COLL — cases, contacts (C), promises (C/U), assignment and hours override (A)
+    "charges",        # PEN — penalties/fees view, waiver request (C), approval within limits (A), recalculation (A)
+    "settlements",    # CLS / FR-PAY-011 — quotes and settlement (C), closure (P), refund request (C), approval (A), pay-out (P)
+    "modifications",  # RST — request (C), approve/reject (A), borrower acceptance (U), cancel (X)
+    "communications",  # NTF — message log (V), consent (U), dispatch/retry (P), templates (M)
+    "migration",      # §20.7 — legacy import (C), post opening balances (P), finance sign-off (A), reconciliation export (E)
+    "golive",         # §21.7 — go-live readiness checks, backups and restore evidence (view)
+    "writeoffs",      # WF-15 — write-off proposal (C), Owner approval (A/J), withdraw (X), recoveries on written-off loans (P)
+    "pawn",           # PWN §6.23 — inspection/custody (C,U), tickets, redemption, extension (P), valuations and disposals (A/J), enable (M)
+    "gateway",        # phase 7 — payment gateway: provider set-up (M), unmatched payment queue (V), match/refund (P), approve (A)
+    "portal",         # phase 7 — borrower self-service portal: enrol borrowers (C), reset (U), revoke (X), settings (M)
     # __BUSINESS_MODULES__
 ]
 
@@ -66,31 +77,31 @@ _V = "V"
 DEFAULT_RBAC_MATRIX: Dict[str, Dict[str, str]] = {
     "SUPER_ADMIN": {m: "V,C,U,D,A,J,P,R,X,E,M" for m in MODULES},
     # Manage users and roles ●; reports/audit "technical" only; no borrower or product rights (BR-SEC-002).
-    "SYSADMIN": {"dashboard": _V, "users": "V,C,U,D", "roles": "V,U", "settings": "V,U", "notifications": "V,U",
+    "SYSADMIN": {"gateway": "V,M", "portal": "V,M", "golive": "V,E", "communications": "V,M", "dashboard": _V, "users": "V,C,U,D", "roles": "V,U", "settings": "V,U", "notifications": "V,U",
                  "reports": _V, "audit": "V,E"},
     # Users ○ approve (financial grants); products ● approve; borrowers ●; reports/audit ●.
-    "OWNER": {"disbursements": "V,A,E", "repayments": "V,A,E", "cashier": "V,A", "accounting": "V,A,J,E", "applications": "V,E", "assessments": "V", "approvals": "V,A,J", "exceptions": "V,A,J", "loans": "V,X,E", "collateral": "V,A,E", "templates": "V,C,U,A", "dashboard": "V,E", "users": "V,A", "roles": "V,A", "settings": "V,U,A", "notifications": "V,U",
-              "reports": "V,E", "audit": "V,E", "borrowers": "V,C,U,A,E", "documents": "V,C,U,E",
+    "OWNER": {"writeoffs": "V,A,J,X,E", "pawn": "V,A,J,E,M", "gateway": "V,A,E,M", "portal": "V,X", "migration": "V,A,E", "golive": "V,E", "collections": "V,A,E", "charges": "V,A,J", "settlements": "V,A,E", "modifications": "V,A,J", "communications": "V,U,M", "disbursements": "V,A,E", "repayments": "V,A,E", "cashier": "V,A", "accounting": "V,A,J,E", "applications": "V,E", "assessments": "V", "approvals": "V,A,J", "exceptions": "V,A,J", "loans": "V,X,E", "collateral": "V,A,E", "templates": "V,C,U,A", "dashboard": "V,E", "users": "V,A", "roles": "V,A", "settings": "V,U,A", "notifications": "V,U",
+              "reports": "V,E", "audit": "V,E", "borrowers": "V,C,U,A,E", "documents": "V,C,U,D,E",
               "products": "V,C,U,A,J,X,E", "calculator": _V},
     # Products ○ propose; borrowers ● incl. duplicate confirmation (FR-BOR-008); audit ○ branch.
-    "BRMGR": {"disbursements": "V,A,X,E", "repayments": "V,A,E", "cashier": "V,A", "applications": "V,U,P,A,E", "assessments": "V", "approvals": "V,A,J", "loans": "V,U,X,E", "collateral": "V,A", "templates": "V,C,U,A", "dashboard": _V, "settings": _V, "notifications": "V,U", "reports": "V,E", "audit": _V,
+    "BRMGR": {"writeoffs": "V", "pawn": "V,A,J,E", "gateway": "V", "portal": "V,C,U,X", "collections": "V,C,U,A,E", "charges": "V,C,A,J", "settlements": "V,C,A,P,E", "modifications": "V,C,A,J,X", "communications": "V,U,P", "disbursements": "V,A,X,E", "repayments": "V,A,E", "cashier": "V,A", "applications": "V,U,P,A,E", "assessments": "V", "approvals": "V,A,J", "loans": "V,U,X,E", "collateral": "V,A", "templates": "V,C,U,A", "dashboard": _V, "settings": _V, "notifications": "V,U", "reports": "V,E", "audit": _V,
               "borrowers": "V,C,U,A,E", "documents": "V,C,U", "products": "V,C,U", "calculator": _V},
-    "LOANOFF": {"disbursements": "V,C,X", "repayments": "V", "applications": "V,C,U,X", "loans": "V,U", "collateral": "V,C,U", "templates": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": "V,C,U",
+    "LOANOFF": {"pawn": "V", "portal": "V,C,U", "collections": "V,C,U", "charges": "V,C", "settlements": "V,C", "modifications": "V,C,U,X", "communications": "V,U", "disbursements": "V,C,X", "repayments": "V", "applications": "V,C,U,X", "loans": "V,U", "collateral": "V,C,U", "templates": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": "V,C,U",
                 "documents": "V,C,U", "products": _V, "calculator": _V},
     # Borrowers ○ view (no full ID); products ○ propose.
-    "CRANALYST": {"applications": "V,P", "assessments": "V,C,U,P", "loans": "V", "collateral": "V", "dashboard": _V, "notifications": "V,U", "reports": "V,E", "borrowers": _V, "documents": _V,
+    "CRANALYST": {"modifications": "V", "applications": "V,P", "assessments": "V,C,U,P", "loans": "V", "collateral": "V", "dashboard": _V, "notifications": "V,U", "reports": "V,E", "borrowers": _V, "documents": _V,
                   "products": "V,C,U", "calculator": _V},
     # Products ○ approve within limit.
-    "CREDAPPR": {"disbursements": "V,A", "applications": "V", "assessments": "V", "approvals": "V,A,J", "loans": "V", "collateral": "V,A", "dashboard": _V, "notifications": "V,U", "reports": "V,E", "borrowers": _V, "documents": _V,
+    "CREDAPPR": {"modifications": "V,A,J", "charges": "V", "disbursements": "V,A", "applications": "V", "assessments": "V", "approvals": "V,A,J", "loans": "V", "collateral": "V,A", "dashboard": _V, "notifications": "V,U", "reports": "V,E", "borrowers": _V, "documents": _V,
                  "products": "V,A,J", "calculator": _V},
     # Borrowers ○ basic: no documents, no full identification (AT-BOR-02).
-    "CASHIER": {"disbursements": "V,P", "repayments": "V,C,R,E", "cashier": "V,C,P", "loans": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "calculator": _V},
+    "CASHIER": {"writeoffs": "V,P", "pawn": "V,C,P", "gateway": "V", "settlements": "V,C,P", "charges": "V", "collections": "V", "disbursements": "V,P", "repayments": "V,C,R,E", "cashier": "V,C,P", "loans": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "calculator": _V},
     # Currencies and exchange rates (FR-ORG-003/004); products ○ accounting view.
-    "ACCT": {"disbursements": "V,P,R,E", "repayments": "V,R,E", "cashier": "V,A", "accounting": "V,C,U,P,E", "loans": "V", "dashboard": _V, "settings": "V,U", "notifications": "V,U", "reports": "V,E", "borrowers": _V,
+    "ACCT": {"writeoffs": "V,C,P,E", "pawn": "V,E", "gateway": "V,C,U,P,E,M", "migration": "V,C,P,X,E", "golive": "V", "settlements": "V,A,P,E", "charges": "V", "collections": "V", "modifications": "V", "disbursements": "V,P,R,E", "repayments": "V,R,E", "cashier": "V,A", "accounting": "V,C,U,P,E", "loans": "V", "dashboard": _V, "settings": "V,U", "notifications": "V,U", "reports": "V,E", "borrowers": _V,
              "products": _V, "calculator": _V},
-    "COLLOFF": {"repayments": "V", "loans": "V", "collateral": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V},
-    "CLTOFF": {"applications": "V", "loans": "V", "collateral": "V,C,U,P", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "documents": "V,C"},
-    "AUDITOR": {"disbursements": "V,E", "repayments": "V,E", "cashier": "V", "accounting": "V,E", "applications": "V", "assessments": "V", "approvals": "V", "exceptions": "V", "loans": "V", "collateral": "V", "templates": "V", "dashboard": _V, "users": _V, "roles": _V, "settings": _V, "notifications": "V,U",
+    "COLLOFF": {"writeoffs": "V", "collections": "V,C,U", "charges": "V,C", "settlements": "V", "communications": "V", "repayments": "V", "loans": "V", "collateral": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V},
+    "CLTOFF": {"pawn": "V,C,U,P", "applications": "V", "loans": "V", "collateral": "V,C,U,P", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "documents": "V,C"},
+    "AUDITOR": {"writeoffs": "V,E", "pawn": "V,E", "gateway": "V,E", "portal": "V", "migration": "V,E", "golive": "V,E", "collections": "V,E", "charges": "V", "settlements": "V", "modifications": "V", "communications": "V", "disbursements": "V,E", "repayments": "V,E", "cashier": "V", "accounting": "V,E", "applications": "V", "assessments": "V", "approvals": "V", "exceptions": "V", "loans": "V", "collateral": "V", "templates": "V", "dashboard": _V, "users": _V, "roles": _V, "settings": _V, "notifications": "V,U",
                 "reports": "V,E", "audit": "V,E", "borrowers": _V, "documents": _V, "products": _V, "calculator": _V},
     "READONLY": {"repayments": "V", "applications": "V", "loans": "V", "dashboard": _V, "notifications": "V,U", "reports": _V, "borrowers": _V, "products": _V},
 }

@@ -3,7 +3,8 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { FileText, History, Link2, Lock, Search, Upload } from "lucide-react";
+import { Archive, FileText, History, Link2, Lock, Search, Upload } from "lucide-react";
+import { RetentionModal } from "@/components/retention";
 import { useAuth } from "@/components/auth-provider";
 import { apiFetch, apiFetchPage, getApiBase, PageMeta } from "@/lib/api";
 import { errorText, fmtDate, fmtDateTime } from "@/lib/lms";
@@ -12,7 +13,7 @@ import { Badge, Button, Card, Input, Modal, PageHeader, PaginationBar, Select } 
 interface Version { version_no: number; file_name: string; content_type: string; size_bytes: number; sha256: string; note?: string; uploaded_by?: string; created_at: string }
 interface Doc {
   id: string; entity_type: string; entity_id: string; entity_label?: string; title: string; category_code: string; category_name_en: string;
-  category_name_km?: string; classification: string; current_version: number; legal_hold: boolean; retention_until?: string;
+  category_name_km?: string; classification: string; current_version: number; legal_hold: boolean; retention_until?: string; disposed_at?: string | null;
   created_by?: string; created_at: string; versions: Version[];
 }
 interface Category { code: string; name_en: string; name_km?: string; classification: string; retention_years: number }
@@ -37,6 +38,7 @@ function DocumentsInner() {
   const [note, setNote] = useState("");
   const [holdReason, setHoldReason] = useState("");
   const [mErr, setMErr] = useState("");
+  const [retention, setRetention] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
@@ -110,7 +112,9 @@ function DocumentsInner() {
 
   return (
     <div className="space-y-5">
-      <PageHeader icon={FileText} title="Documents" subtitle="Borrower documents with versions, signed links and an access log" />
+      <PageHeader icon={FileText} title="Documents" subtitle="Borrower documents with versions, signed links and an access log"
+        action={can("documents", "delete") ? <Button variant="outline" onClick={() => setRetention(true)}><Archive className="size-4" /> {tr("Retention")}</Button> : undefined} />
+      <RetentionModal open={retention} onClose={() => setRetention(false)} onDone={() => load().catch(() => undefined)} />
       <Card className="p-4">
         <div className="mb-4 flex flex-wrap gap-3">
           <div className="relative min-w-[240px] flex-1">
@@ -138,7 +142,7 @@ function DocumentsInner() {
             <tbody className="divide-y divide-border">
               {rows.map((d) => (
                 <tr key={d.id} className="hover:bg-muted/40">
-                  <td className="px-2 py-3"><div className="font-medium khmer-safe">{d.title}</div>{d.legal_hold && <Badge tone="rose">Legal hold</Badge>}</td>
+                  <td className="px-2 py-3"><div className="font-medium khmer-safe">{d.title}</div>{d.legal_hold && <Badge tone="rose">Legal hold</Badge>}{d.disposed_at && <Badge tone="slate">Disposed</Badge>}</td>
                   <td className="px-2 py-3"><Badge tone={toneFor(d.classification)}>{catName(d)}</Badge></td>
                   <td className="px-2 py-3 text-xs">
                     {d.entity_type === "BORROWER" ? <Link className="text-primary hover:underline" href={`/borrowers/${d.entity_id}`}>{d.entity_label ?? d.entity_id.slice(0, 8)}</Link> : d.entity_type}

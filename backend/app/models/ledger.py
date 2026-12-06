@@ -86,11 +86,13 @@ class LoanInstallment(Base, UUIDMixin, TimestampMixin):
     fee_paid: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=ZERO, nullable=False)
     penalty_paid: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=ZERO, nullable=False)
     interest_accrued: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=ZERO, nullable=False)  # accrued, not yet billed
+    # Interest already due that a modification moved onto this row (phase 5): it is paid here but never accrued or billed again.
+    carried_interest: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=ZERO, server_default="0", nullable=False)
     billed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # interest moved accrued -> due
 
 
 class LoanTransaction(Base, UUIDMixin, TimestampMixin):
-    """§11.1 append-only ledger row. Components: PRINCIPAL, INTEREST_ACCRUED, INTEREST_DUE, FEE, PENALTY, UNAPPLIED."""
+    """§11.1 append-only ledger row. Components: PRINCIPAL, INTEREST_ACCRUED, INTEREST_DUE, FEE, PENALTY, UNAPPLIED, WRITTEN_OFF (memo)."""
 
     __tablename__ = "loan_transactions"
 
@@ -126,10 +128,12 @@ class LoanBalance(Base, UUIDMixin, TimestampMixin):
     penalties_outstanding: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=ZERO, nullable=False)
     unapplied: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=ZERO, nullable=False)
     amount_received: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=ZERO, nullable=False)
+    written_off: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=ZERO, server_default="0", nullable=False)  # memo (WF-15)
     waterfall: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False)
     schedule_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     accrued_to: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     activated_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    schedule_from: Mapped[Optional[date]] = mapped_column(Date, nullable=True)  # effective date of the current schedule version
     last_seq: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
@@ -189,6 +193,7 @@ class Repayment(Base, UUIDMixin, TimestampMixin):
     payer_name: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(14), default="COMPLETED", nullable=False, index=True)  # COMPLETED / REVERSED / SUPERSEDED
+    kind: Mapped[str] = mapped_column(String(12), default="REGULAR", server_default="REGULAR", nullable=False)  # REGULAR / SETTLEMENT / PREPAYMENT
     unapplied_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=ZERO, nullable=False)
     cashier_session_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True, index=True)
     backdate_approval_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)

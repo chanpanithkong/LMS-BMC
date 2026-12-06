@@ -26,6 +26,8 @@ async def setup_database():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
+        from app.core.integrity import install_integrity_triggers
+        await conn.run_sync(install_integrity_triggers)
     async with AsyncSessionLocal() as db:
         await seed_initial_data(db)
     yield
@@ -54,7 +56,9 @@ DEMO_PASSWORDS = {
 async def login_as(client: AsyncClient, username: str, password: str) -> str:
     from app.api.v1 import auth as auth_module
 
-    auth_module._login_attempts.clear()  # the per-IP rate limiter would otherwise trip across many tests
+    auth_module._login_attempts.clear()
+    from app.core.hardening import reset_rate_limits
+    reset_rate_limits()  # the per-IP and per-user rate limiters would otherwise trip across many tests
     resp = await client.post("/api/v1/auth/login", json={"username": username, "password": password})
     assert resp.status_code == 200, resp.text
     return resp.json()["data"]["access_token"]

@@ -27,6 +27,7 @@ class Borrower(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "borrowers"
 
     customer_code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False, index=True)
+    legacy_ref: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)  # §20.7 legacy number
     borrower_type: Mapped[str] = mapped_column(String(12), nullable=False)
     branch_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("branches.id"), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(12), default="PROSPECT", nullable=False, index=True)

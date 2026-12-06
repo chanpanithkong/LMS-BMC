@@ -7,6 +7,7 @@ from app.models.auth import (
     DocumentSequence,
     LoginHistory,
     Notification,
+    RateLimitCounter,
     RefreshToken,
     Role,
     RolePermission,
@@ -32,6 +33,14 @@ from app.models.ledger import (
     BackdateApproval, CashierSession, Disbursement, EodRun, IdempotencyRecord, LoanBalance, LoanBalanceSnapshot,
     LoanInstallment, LoanTransaction, Repayment, RepaymentAllocation, ReversalRequest,
 )
+from app.models.servicing import (  # noqa: F401
+    BorrowerConsent, ChargeWaiver, CollectionCase, CollectionContact, Communication, LoanModification, MessageTemplate,
+    PenaltyCharge, PromiseToPay, Refund, SettlementQuote, WriteOff,
+)
+from app.models.migration import MigrationBatch  # noqa: F401
+from app.models.gateway import GatewayPayment, GatewaySettlement, PaymentProvider  # noqa: F401
+from app.models.portal import PortalAccount, PortalOtp  # noqa: F401
+from app.models.pawn import PawnDisposal, PawnIncident, PawnInspection, PawnTicket, PawnVaultCount  # noqa: F401
 # __MODULE_MODEL_IMPORTS__  (add: from app.models.<module> import ...)
 
 __all__ = [

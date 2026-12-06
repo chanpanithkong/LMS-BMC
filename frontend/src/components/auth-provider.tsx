@@ -25,6 +25,8 @@ export interface UserProfile {
   branch_id?: string | null;
   preferred_lang: Lang;
   mfa_enabled?: boolean;
+  mfa_setup_required?: boolean;
+  mfa_required?: boolean;
   permissions: Record<string, Record<string, boolean>>;
 }
 
@@ -133,7 +135,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [refreshProfile]);
 
   useEffect(() => {
-    const isPublic = pathname === "/login" || pathname === "/reset-password" || pathname.startsWith("/p/");
+    const isPublic = pathname === "/login" || pathname === "/reset-password" || pathname.startsWith("/p/") || pathname === "/portal" || pathname.startsWith("/portal/");
     if (!loading && !user && !isPublic) {
       router.replace("/login");
     }
@@ -187,8 +189,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (res.mfa_required) {
       return true;
     }
-    if (res.access_token && res.refresh_token && res.user) {
-      setTokens(res.access_token, res.refresh_token);
+    if (res.access_token && res.user) {
+      setTokens(res.access_token);
       setUser(res.user);
       if (res.user.preferred_lang === "km" || res.user.preferred_lang === "en") {
         setLangState(res.user.preferred_lang);

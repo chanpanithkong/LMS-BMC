@@ -80,9 +80,15 @@ async def disburse(client, loan_id: str, value_date: date = TODAY, method: str =
     return r.json()["data"]
 
 
-async def active_loan(client, days_back: int = 0) -> dict:
+async def active_loan(client, days_back: int = 0, penalty: bool = False) -> dict:
+    """Phase 4 scenarios run without the product's penalty rule (penalty rules are tested in test_servicing_p5)."""
     vd = TODAY - timedelta(days=days_back)
     loan = await accepted_loan(client, approved_on=vd - timedelta(days=1) if days_back else None)
+    if not penalty:
+        async with AsyncSessionLocal() as db:
+            l = (await db.execute(select(Loan).where(Loan.id == uuid.UUID(loan["id"])))).scalar_one()
+            l.terms_snapshot = {**l.terms_snapshot, "penalty": {"daily_rate_pct": "0"}}
+            await db.commit()
     await disburse(client, loan["id"], vd)
     return loan
 
@@ -223,6 +229,7 @@ async def test_at_pay_01_waterfall_and_receipt(client: AsyncClient):
     loan = await active_loan(client, days_back=35)
     async with AsyncSessionLocal() as db:
         l = (await db.execute(select(Loan).where(Loan.id == uuid.UUID(loan["id"])))).scalar_one()
+        l.terms_snapshot = {**l.terms_snapshot, "penalty": {"daily_rate_pct": "0"}}  # fixed charges only (rules: phase 5 tests)
         ctx = await svc.load_ctx(db, l, None)
         await svc.charge(ctx, 1, "PENALTY", Decimal("3.00"), TODAY, "Late payment penalty (test)")
         await svc.charge(ctx, 1, "FEE", Decimal("5.00"), TODAY, "Late fee (test)")

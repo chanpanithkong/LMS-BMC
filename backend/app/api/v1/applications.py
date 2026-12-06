@@ -501,6 +501,8 @@ async def create_application(payload: ApplicationIn, request: Request,
     p = (await db.execute(select(LoanProduct).where(LoanProduct.id == payload.product_id).options(selectinload(LoanProduct.versions)))).scalar_one_or_none()
     if not p or p.status != "ACTIVE":
         raise conflict("PRODUCT_NOT_AVAILABLE", "The product is not available for new applications", "ផលិតផលមិនអាចប្រើបាន")
+    if p.product_type == "PAWN_BACKED":
+        raise conflict("PRODUCT_NOT_AVAILABLE", "Pawn loans are issued from the Pawn page (inspection and ticket)", "ប្រាក់កម្ចីបញ្ចាំចេញពីទំព័របញ្ចាំ")
     from app.api.v1.products import current_version
 
     v = current_version(p, _today())

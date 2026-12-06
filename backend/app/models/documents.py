@@ -36,6 +36,10 @@ class Document(Base, UUIDMixin, TimestampMixin):
     current_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     retention_until: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     legal_hold: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # FR-FIL-006 retention disposal (phase 7): the files are destroyed; this record, hashes and the audit trail remain
+    disposed_at: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    disposed_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    disposal_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     category: Mapped[DocumentCategory] = relationship()
     versions: Mapped[list["DocumentVersion"]] = relationship(cascade="all, delete-orphan", order_by="DocumentVersion.version_no.desc()")

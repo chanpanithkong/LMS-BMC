@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
+from app.core.hardening import payment_limit
 from app.core.deps import CurrentUser, branch_scope, ensure_in_scope, get_client_ip, require_permission
 from app.core.exceptions import AppException, conflict, forbidden, not_found, unprocessable
 from app.models.auth import Branch, User
@@ -26,6 +27,10 @@ from app.models.ledger import (
 )
 from app.models.origination import CLOSED_LOAN_STATUSES, Loan
 from app.schemas.common import ok
+from app.services import charges as chg
+from app.services import collections as coll
+from app.services import comms
+from app.services import lifecycle as lc
 from app.services import servicing as svc
 from app.services.common import assert_not_self_approval, get_system_settings, next_document_number, record_audit_log
 from app.services.idempotency import idem_lookup, idem_save
@@ -38,6 +43,22 @@ ZERO = Decimal("0.00")
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _naive(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=None) if dt.tzinfo else dt
+
+
+async def after_payment(db, ctx: svc.Ctx, rep: Repayment, today: date) -> None:
+    """Shared tail of every payment: penalties re-checked for backdated value dates, promises, closure, case, message."""
+    if rep.value_date < today and ctx.bal.accrued_to and ctx.bal.accrued_to > rep.value_date:
+        await chg.recalc_penalties(ctx, ctx.bal.accrued_to, f"Backdated payment {rep.receipt_no}")
+    await coll.evaluate_promises(db, today, ctx.loan.id)
+    closed = await lc.auto_close(ctx)
+    if not closed:
+        await coll.refresh_case(ctx, today)
+    await comms.queue_event(db, ctx.loan, "PAYMENT_RECEIVED", f"receipt:{rep.id}",
+                            {"amount": f"{rep.amount:,.2f}", "receipt_no": rep.receipt_no, "value_date": rep.value_date.strftime("%d/%m/%Y")})
 
 
 async def _audit(db, request, user, action, entity, entity_id, old=None, new=None, reason=None):
@@ -78,6 +99,7 @@ def _inst(i: LoanInstallment, as_of: date) -> dict:
             "payment_due_date": i.payment_due_date.isoformat(), "principal": str(i.principal), "interest": str(i.interest),
             "fee": str(i.fee), "penalty": str(i.penalty), "principal_paid": str(i.principal_paid), "interest_paid": str(i.interest_paid),
             "fee_paid": str(i.fee_paid), "penalty_paid": str(i.penalty_paid), "interest_accrued": str(i.interest_accrued),
+            "carried_interest": str(i.carried_interest),
             "billed": i.billed, "total": str(scheduled), "unpaid": unpaid, "total_unpaid": str(total_unpaid), "status": status,
             "days_overdue": max((as_of - i.due_date).days, 0) if total_unpaid and i.due_date < as_of else 0}
 
@@ -142,7 +164,8 @@ def _rep(r: Repayment, names: dict, loan: Optional[Loan] = None, borrower: Optio
                            for a in r.allocations],
            "account_no": loan.account_no if loan else None,
            "borrower_name_en": borrower.name_en if borrower else None, "borrower_name_km": borrower.name_km if borrower else None,
-           "borrower_code": borrower.customer_code if borrower else None}
+           "borrower_code": borrower.customer_code if borrower else None, "kind": r.kind,
+           "loan_status": loan.status if loan else None}
     if extra:
         out.update(extra)
     return out
@@ -202,7 +225,7 @@ async def preview(loan_id: uuid.UUID, payload: PreviewIn, current_user: CurrentU
     return ok(out)
 
 
-@router.post("/loans/{loan_id}/repayments", status_code=201)
+@router.post("/loans/{loan_id}/repayments", status_code=201, dependencies=[Depends(payment_limit)])
 async def record_repayment(loan_id: uuid.UUID, payload: RepaymentIn, request: Request,
                            current_user: CurrentUser = Depends(require_permission("repayments", "create")),
                            db: AsyncSession = Depends(get_db)):
@@ -258,6 +281,7 @@ async def record_repayment(loan_id: uuid.UUID, payload: RepaymentIn, request: Re
             if not session:
                 raise session_required(loan.currency)
         await svc.bill_due(ctx, vd)
+        await chg.recalc_penalties(ctx, vd, "Payment")  # penalty to the value date first (FR-PEN-002, AT-PEN-01)
         await svc.apply_unapplied(ctx, vd)
         rep = Repayment(receipt_no=await next_document_number(db, "RECEIPT", "RCP"), loan_id=loan.id, branch_id=loan.branch_id,
                         amount=q2(payload.amount), currency=loan.currency, method=payload.method, value_date=vd,
@@ -271,6 +295,7 @@ async def record_repayment(loan_id: uuid.UUID, payload: RepaymentIn, request: Re
         if approval:
             approval.used_by_repayment_id = rep.id
         await db.flush()
+        await after_payment(db, ctx, rep, today)
         rep.balances_after = svc.cache_view(ctx, today)
         await _audit(db, request, current_user, "RECORD", "Repayment", rep.id, None,
                      {"receipt_no": rep.receipt_no, "loan": loan.account_no, "amount": str(rep.amount), "method": rep.method,
@@ -443,11 +468,29 @@ async def approve_reversal(xid: uuid.UUID, payload: NoteIn, request: Request,
         if r.status != "COMPLETED":
             raise conflict("INVALID_STATE", "The repayment is already reversed", "ការសងនេះបានបង្វិលរួច")
         ctx = await _ctx(db, loan, current_user)
-        redone = await svc.reverse_repayment(ctx, r, f"{x.reason_code}: {x.reason}")
+        if loan.status == "WRITTEN_OFF" and r.kind != "RECOVERY":
+            raise conflict("LOAN_WRITTEN_OFF", "Payments made before the write-off cannot be reversed automatically; use a manual journal",
+                           "ការបង់មុនការលុបចោល មិនអាចបង្វិលដោយស្វ័យប្រវត្តិ")
+        if r.kind == "RECOVERY":
+            redone = await svc.reverse_repayment(ctx, r, f"{x.reason_code}: {x.reason}")
+            reopened = False
+        since = min((i.created_at for i in ctx.insts), default=None)
+        if r.kind == "RECOVERY":
+            pass
+        elif r.kind == "PREPAYMENT" or (since and r.created_at and _naive(r.created_at) < _naive(since)):
+            raise conflict("SCHEDULE_CHANGED", "This payment was made before the current schedule version; correct it with a manual adjustment",
+                           "ការបង់នេះធ្វើមុនការកែតារាងបច្ចុប្បន្ន មិនអាចបង្វិលដោយស្វ័យប្រវត្តិ")
+        if r.kind != "RECOVERY":
+            redone = await svc.reverse_repayment(ctx, r, f"{x.reason_code}: {x.reason}")
+            await chg.recalc_penalties(ctx, max(date.today(), ctx.bal.accrued_to or date.today()), f"Reversal of {r.receipt_no}")  # FR-PEN-008
+            reopened = await lc.reopen_if_owing(ctx, f"reversal of {r.receipt_no}")  # FR-CLS-008
+        if ctx.loan.status == "ACTIVE":
+            await coll.refresh_case(ctx, date.today())
         x.status, x.decided_by, x.decided_at, x.decision_note = "APPROVED", current_user.id, _now(), payload.comment
         await db.flush()
         await _audit(db, request, current_user, "REVERSE", "Repayment", r.id, {"status": "COMPLETED"},
-                     {"status": "REVERSED", "reallocated": redone, "dpd_after": svc.dpd(ctx.insts, date.today())}, x.reason)
+                     {"status": "REVERSED", "reallocated": redone, "dpd_after": svc.dpd(ctx.insts, date.today(), tolerance=ctx.tolerance),
+                      "loan_reopened": reopened}, x.reason)
         names = await _names(db)
         resp = ok({**_rr(x, names), "receipt_no": r.receipt_no, "reallocated": redone, "balances": svc.cache_view(ctx)})
         await idem_save(db, request, current_user, "repayment.reverse", body, resp)

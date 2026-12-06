@@ -8,9 +8,9 @@ Phases follow SRS Section 21. Each phase is delivered tested and runnable; `docs
 | 2 | Product versions with maker-checker approval; schedule engine (reducing equal installment / equal principal, flat, interest-only, bullet; weekly to quarterly; 30/360, ACT/365, ACT/366, ACT/ACT; grace; irregular first period; KHR rounding; effective rate); golden tests E1–E14 | **Delivered** |
 | 3 | Origination: applications with product snapshot, documents, DSR assessment, multi-level approval with user limits, conditions/exceptions, bilingual agreements, collateral and guarantors | **Delivered** |
 | 4 | Disbursement, repayments (waterfall, receipts, reversals), loan ledger, chart of accounts and journals, cashier sessions, end-of-day accrual, reconciliation | **Delivered** |
-| 5 | DPD / PAR, collections, penalties and waivers, settlement and closure, rescheduling, reports RPT-01..30 / 42, dashboards, notifications; refunds, statements, financial statements | Next |
-| 6 | Hardening: load / security / restore tests, migration, UAT, pilot | Planned |
-| 7 | Deferred items (pawn, credit bureau, payment integrations, self-service) | Optional |
+| 5 | DPD / PAR, collections, penalties and waivers, settlement and closure, rescheduling, reports RPT-01..30 / 42, dashboards, notifications; refunds, statements, financial statements | **Delivered** |
+| 6 | Hardening: load / security / restore tests, migration, UAT, pilot | **Delivered** (system side; staging runs and sign-offs pending) |
+| 7 | Pawn lending (FR-PWN-001..007), write-off and recovery, payment gateway, borrower self-service portal, phase 6 backlog | **Delivered** |
 
 ## Phase 1–2 decisions (also in TRACEABILITY notes)
 - `SUPER_ADMIN` is an installation account only; day-to-day administration uses the SRS `SYSADMIN` role.
@@ -40,9 +40,48 @@ Phases follow SRS Section 21. Each phase is delivered tested and runnable; `docs
 - The cash float is physical and not journaled; only cash in and out and the reviewed variance post to the GL.
 - Impairment (FR-ACC-008) is deferred; refunds, statements and financial statements move to phase 5.
 
-## Next module order (phase 5)
-1. DPD buckets, PAR and arrears loan statuses; penalties and waivers.
-2. Collections queue and promises to pay.
-3. Settlement, closure (with closed-loan protection) and refunds of unapplied credit.
-4. Rescheduling with a new schedule version.
-5. Reports RPT-01..30 / 42, loan statements, income statement and balance sheet; dashboards and notifications.
+## Phase 5 decisions (also in TRACEABILITY notes)
+- DPD counts from the oldest installment with unpaid principal and interest above the tolerance in settings.
+- Penalty = Σ over each late day of the overdue base × daily rate, rounded once; payments and reversals recalculate it
+  from the value date. Rules come from the loan's terms snapshot, so product changes never apply retroactively.
+- Every schedule change (prepayment, settlement, reschedule) writes a new schedule version; old rows are kept.
+  Reversing a payment made before the current version returns SCHEDULE_CHANGED.
+- A settlement quote is valid on its quote date only; a closed loan reopens if a reversal leaves money owing.
+- Capitalisation on reschedule is refused until a verified rule exists; refinancing (Could) is deferred.
+- Reports carry a management-report label; personal-data reports need borrowers:E to export; exports are audited.
+- Messages need consent except mandatory notices; failures retry after 1, 5 and 15 minutes, then alert the branch manager.
+- RPT-30 write-off is a placeholder until write-off is built; bank statement matching stays manual.
+
+## Phase 6 decisions (also in TRACEABILITY notes)
+- MFA is enforced by environment (production) for the roles in `MFA_REQUIRED_ROLES`; un-enrolled users get
+  `403 MFA_SETUP_REQUIRED` except on account/MFA endpoints and the web app sends them to My Account.
+- Immutability (AC-08) is enforced by database triggers, not only by the API; reversals are the only correction path.
+- Migration loads opening balances as `MIGRATION` ledger rows with one journal per loan against MIGRATION_SUSPENSE (2900);
+  overdue amounts become one billed arrears installment dated at the oldest unpaid due date (drives DPD); penalties
+  run only from the day after cut-over; legacy terms the product cannot represent go to manual review, not approximated.
+  Sign-off needs zero differences, a balanced ledger, a zero suspense and a different user from the poster.
+- Readiness checks are computed live; configuration items fail only in production (warnings in development).
+- The effective-rate (IRR) disclosure now uses 50-digit decimals (exact fractions were too slow for long schedules).
+
+## After phase 6 (go-live activities and backlog)
+1. Run on staging: k6 Workload W1, `simulate_portfolio.py --loans 40000 --days 90`, restore test on PostgreSQL,
+   independent penetration test (S-10). Record results in `docs/go-live`.
+2. UAT sessions with finance sign-off, training in Khmer and English, pilot branch migration and one month-end parallel run.
+3. Backlog (done in phase 7 except the live SMS gateway): scheduled end of day, document retention disposal,
+   HttpOnly refresh cookie, shared rate-limit counters, write-off (RPT-30), collateral/guarantor import.
+
+## Phase 7 decisions (also in TRACEABILITY notes)
+- Pawn: each item is a collateral asset; each ticket owns one loan on the seeded product PWN (simple-interest bullet,
+  36 % a year, 1-6 months, LTV 70 %), so payments, penalties, the ledger and the GL reuse the servicing core.
+  The module is off until the Owner switches it on (Organisation -> Feature modules); disposal stays blocked until
+  `settings.extra.pawn.legal_process_verified` is set after legal advice (V-item). Renewal runs from the current maturity.
+- Write-off: Owner approval (not the proposer), allowance method by default, memo accounts 9000/9010 keep the amount for
+  recoveries; collection continues after write-off.
+- Payment gateway and portal have no SRS detail; the designs are recorded in TRACEABILITY (phase 7 table).
+- Existing installations: `sync_roles_and_permissions` adds new modules but does not change flags on existing ones
+  (for example OWNER documents delete for retention disposal): grant them in Users & Roles. Alembic `0004_phase7`.
+
+## After phase 7
+1. Go-live activities from phase 6 (staging runs, UAT, pilot) still apply.
+2. Live SMS gateway for portal codes and reminders; a real payment provider's onboarding (secret exchange, IP allow-list).
+3. Provisioning policy (FR-ACC-008), refinancing execution, bank statement matching, credit bureau.

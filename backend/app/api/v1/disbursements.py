@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
+from app.core.hardening import payment_limit
 from app.core.deps import CurrentUser, branch_scope, ensure_in_scope, get_client_ip, require_permission
 from app.core.exceptions import AppException, conflict, not_found, unprocessable
 from app.models.auth import User
@@ -400,7 +401,7 @@ async def activate(db, request, user: CurrentUser, loan: Loan, d: Disbursement) 
                  {"status": "ACTIVE", "disbursement": d.reference, "journal": j.number, "schedule_note": note}, entity="Loan")
 
 
-@router.post("/disbursements/{did}/confirm")
+@router.post("/disbursements/{did}/confirm", dependencies=[Depends(payment_limit)])
 async def confirm(did: uuid.UUID, payload: RefIn, request: Request,
                   current_user: CurrentUser = Depends(require_permission("disbursements", "process")),
                   db: AsyncSession = Depends(get_db)):

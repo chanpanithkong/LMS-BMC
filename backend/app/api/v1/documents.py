@@ -80,7 +80,7 @@ def _doc(d: Document, names: dict, entity_label: Optional[str] = None) -> dict:
         "branch_id": str(d.branch_id), "title": d.title, "category_code": d.category.code,
         "category_name_en": d.category.name_en, "category_name_km": d.category.name_km,
         "classification": d.category.classification, "current_version": d.current_version,
-        "legal_hold": d.legal_hold, "retention_until": d.retention_until.isoformat() if d.retention_until else None,
+        "legal_hold": d.legal_hold, "disposed_at": d.disposed_at.isoformat() if d.disposed_at else None, "retention_until": d.retention_until.isoformat() if d.retention_until else None,
         "created_by": names.get(d.created_by), "created_at": d.created_at.isoformat(),
         "versions": [{"version_no": v.version_no, "file_name": v.file_name, "content_type": v.content_type,
                       "size_bytes": v.size_bytes, "sha256": v.sha256, "note": v.note,
@@ -277,6 +277,9 @@ async def upload_version(
     doc = await _load(db, doc_id, current_user)
     if not _can_open(current_user, doc.category):
         raise not_found("Document")
+    if doc.disposed_at:
+        raise AppException(410, "DOCUMENT_DISPOSED", f"The files were disposed of on {doc.disposed_at.isoformat()} (retention)",
+                           "ឯកសារត្រូវបានបំផ្លាញតាមរយៈពេលរក្សាទុក")
     data, ctype = await _read_upload(file)
     n = doc.current_version + 1
     key = f"documents/{doc.id}/v{n}-{uuid.uuid4().hex}"
@@ -305,6 +308,9 @@ async def signed_link(
     doc = await _load(db, doc_id, current_user)
     if not _can_open(current_user, doc.category):
         raise not_found("Document")
+    if doc.disposed_at:
+        raise AppException(410, "DOCUMENT_DISPOSED", f"The files were disposed of on {doc.disposed_at.isoformat()} (retention)",
+                           "ឯកសារត្រូវបានបំផ្លាញតាមរយៈពេលរក្សាទុក")
     v = version_no or doc.current_version
     if not any(x.version_no == v for x in doc.versions):
         raise not_found("Document version")
@@ -339,7 +345,7 @@ async def download_signed(token: str, request: Request, db: AsyncSession = Depen
         raise denied
     doc = (await db.execute(select(Document).options(selectinload(Document.versions)).where(Document.id == doc_id))).scalar_one_or_none()
     v = next((x for x in doc.versions if x.version_no == ver), None) if doc else None
-    if not v:
+    if not v or doc.disposed_at:
         raise denied
     data = await load_object(v.object_key, v.storage_backend)
     if data is None:
@@ -392,3 +398,51 @@ async def set_legal_hold(doc_id: uuid.UUID, payload: HoldIn, request: Request,
                            new_values={"legal_hold": payload.legal_hold}, reason=payload.reason)
     await db.commit()
     return ok(_doc(await _load(db, doc.id, current_user), await _names(db)))
+
+
+# ============================================================================ FR-FIL-006 retention disposal (phase 7)
+@router.get("/retention/documents")
+async def retention_due(current_user: CurrentUser = Depends(require_permission("documents", "delete")),
+                        db: AsyncSession = Depends(get_db)):
+    """Documents past their retention date, not on legal hold and not yet disposed of."""
+    from app.services.retention import due_documents
+    rows = await due_documents(db, branch_id=branch_scope(current_user))
+    return ok([{"id": str(d.id), "title": d.title, "entity_type": d.entity_type, "entity_id": str(d.entity_id),
+                "category": d.category.name_en if d.category else None, "category_km": d.category.name_km if d.category else None,
+                "retention_until": d.retention_until.isoformat(), "versions": len(d.versions), "blocked": blocked}
+               for d, blocked in rows])
+
+
+class DisposeIn(BaseModel):
+    document_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=500)
+    reason: str = Field(..., min_length=5, max_length=500)
+
+
+@router.post("/retention/dispose")
+async def retention_dispose(payload: DisposeIn, request: Request,
+                            current_user: CurrentUser = Depends(require_permission("documents", "delete")),
+                            db: AsyncSession = Depends(get_db)):
+    """Destroys the stored files of each due document; the record, its hashes and this audit entry remain."""
+    from app.services.retention import dispose, due_documents
+    due = {d.id: (d, blocked) for d, blocked in await due_documents(db, branch_id=branch_scope(current_user))}
+    done, skipped = [], []
+    for did in payload.document_ids:
+        if did not in due:
+            skipped.append({"id": str(did), "reason": "NOT_DUE"})  # not found, held, not yet due or already disposed
+            continue
+        doc, blocked = due[did]
+        if blocked:
+            skipped.append({"id": str(did), "reason": blocked})
+            continue
+        res = await dispose(db, doc, current_user.id, payload.reason)
+        if not res["disposed"]:
+            skipped.append({"id": str(did), "reason": "STORAGE_ERROR"})
+            continue
+        await record_audit_log(db, user_id=current_user.id, role_code=current_user.role_code, client_ip=get_client_ip(request),
+                               endpoint=str(request.url.path), action="DISPOSE", entity_type="Document", entity_id=str(doc.id),
+                               old_values={"retention_until": doc.retention_until.isoformat(), "versions": res["versions"]},
+                               new_values={"disposed_at": doc.disposed_at.isoformat(),
+                                           "sha256": [v.sha256 for v in doc.versions]}, reason=payload.reason)
+        done.append(str(doc.id))
+    await db.commit()
+    return ok({"disposed": done, "skipped": skipped})

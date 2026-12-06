@@ -19,8 +19,9 @@ export function fmtMoney(amount: string | number | null | undefined, currency: s
   if (amount === null || amount === undefined || amount === "") return "—";
   const n = Number(amount);
   if (!Number.isFinite(n)) return String(amount);
-  if (currency === "KHR") return `៛${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(n)}`;
-  return `$${new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)}`;
+  const sign = n < 0 ? "-" : "";
+  if (currency === "KHR") return `${sign}៛${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(Math.abs(n))}`;
+  return `${sign}$${new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(n))}`;
 }
 
 export function errorText(e: unknown): string {
@@ -94,10 +95,16 @@ export const LABELS: Record<string, string> = {
 /** Tones for LMS statuses on top of the template's statusTone(). */
 export function lmsTone(status: string): "slate" | "blue" | "emerald" | "amber" | "rose" | "indigo" {
   const s = status.toUpperCase();
-  if (["ACTIVE", "CONFIRMED", "RESOLVED", "APPROVED", "ACCEPTED", "EXECUTED", "PASS", "VERIFIED", "FULFILLED", "PLEDGED", "IN_CUSTODY", "COMPLETED", "POSTED", "PAID"].includes(s)) return "emerald";
+  if (["ACTIVE", "CONFIRMED", "RESOLVED", "APPROVED", "ACCEPTED", "EXECUTED", "PASS", "VERIFIED", "FULFILLED", "PLEDGED", "IN_CUSTODY", "COMPLETED", "POSTED", "PAID", "KEPT", "SENT", "REACHED", "CLOSED_PAID", "CLOSED_EARLY_SETTLEMENT", "USED", "SIGNED_OFF", "MIGRATED", "VALID", "REDEEMED", "SOLD", "MATCHED", "VALUED"].includes(s)) return "emerald";
   if (["REQUESTED", "AUTHORISED", "TRANSFER_PENDING", "RUNNING", "DUE", "PARTIAL"].includes(s)) return "indigo";
-  if (["OVERDUE", "PARTIAL_OVERDUE", "REVERSED"].includes(s)) return "rose";
-  if (["PENDING_REVIEW"].includes(s)) return "amber";
+  if (["OVERDUE", "PARTIAL_OVERDUE", "REVERSED", "BROKEN", "REFUSED", "WRITTEN_OFF", "BLOCKED", "DIFFERENCES", "MISSING", "DAMAGED", "DISPOSAL_APPROVED", "PROVIDER_REVERSED"].includes(s)) return "rose";
+  if (["ISSUED", "QUEUED", "PROMISE", "PARTLY_KEPT", "INSPECTED", "TICKETED"].includes(s)) return "blue";
+  if (["NOTICE_SENT", "DISPOSAL_PENDING", "UNMATCHED"].includes(s)) return "amber";
+  if (["REFUNDED", "REVERSAL"].includes(s)) return "slate";
+  if (["DISPOSED"].includes(s)) return "slate";
+  if (["PENDING_REVIEW", "MANUAL_REVIEW", "WARN"].includes(s)) return "amber";
+  if (["VALIDATED"].includes(s)) return "blue";
+  if (["FAIL", "ERROR"].includes(s)) return "rose";
   if (["CLOSED"].includes(s)) return "slate";
   if (["PROSPECT", "DRAFT", "SUBMITTED", "GENERATED", "REGISTERED", "PROPOSED"].includes(s)) return "blue";
   if (["UNDER_REVIEW", "PENDING_CREDIT_ASSESSMENT", "UNDER_VERIFICATION"].includes(s)) return "indigo";
@@ -111,7 +118,7 @@ export const APPLICATION_STATUSES = [
   "DRAFT", "SUBMITTED", "UNDER_REVIEW", "PENDING_DOCUMENTS", "PENDING_CREDIT_ASSESSMENT", "PENDING_APPROVAL",
   "APPROVED", "REJECTED", "WITHDRAWN", "EXPIRED",
 ] as const;
-export const COLLATERAL_TYPES = ["LAND_TITLE", "VEHICLE", "MOTORCYCLE", "JEWELLERY", "EQUIPMENT", "DEPOSIT", "OTHER"] as const;
+export const COLLATERAL_TYPES = ["LAND_TITLE", "VEHICLE", "MOTORCYCLE", "JEWELLERY", "ELECTRONICS", "EQUIPMENT", "DEPOSIT", "OTHER"] as const;
 export const VALUATION_METHODS = ["MARKET_COMPARISON", "PURCHASE_PRICE", "APPRAISER_REPORT", "WEIGHT_PURITY"] as const;
 export const GENERATED_DOC_TYPES = [
   "LOAN_AGREEMENT", "REPAYMENT_SCHEDULE", "DISBURSEMENT_AUTHORISATION", "BORROWER_ACKNOWLEDGEMENT", "COLLATERAL_RECEIPT",
@@ -120,6 +127,11 @@ export const GENERATED_DOC_TYPES = [
 
 /** English labels for workflow codes; Khmer comes from km.json through tr(). */
 export const STATUS_LABEL: Record<string, string> = {
+  ELECTRONICS: "Electronics", INSPECTED: "Inspected", VALUED: "Valued", TICKETED: "Ticket issued", NOTICE_SENT: "Notice sent", NOTICE: "Notice sent",
+  DISPOSAL_PENDING: "Disposal pending", DISPOSAL_APPROVED: "Disposal approved", REDEEMED: "Redeemed", PARTIAL_REDEMPTION: "Partial redemption", DISPOSED: "Disposed",
+  SOLD: "Sold", MATCHED: "Matched", DIFFERENCES: "Differences", MISSING: "Missing", DAMAGED: "Damaged", EXTENDED: "Renewed", MOVED: "Moved",
+  RECOVERY: "Recovery", UNMATCHED: "Unmatched", REFUNDED: "Refunded to payer", PROVIDER_REVERSED: "Reversed by provider", ALLOWANCE: "Allowance method", DIRECT: "Direct write-off",
+  VALIDATED: "Validated", SIGNED_OFF: "Signed off", MIGRATED: "Migrated", VALID: "Valid", MANUAL_REVIEW: "Manual review", ERROR: "Error",
   DRAFT: "Draft", SUBMITTED: "Submitted", UNDER_REVIEW: "Under review", PENDING_DOCUMENTS: "Pending documents",
   PENDING_CREDIT_ASSESSMENT: "Pending credit assessment", PENDING_APPROVAL: "Pending approval", APPROVED: "Approved",
   REJECTED: "Rejected", WITHDRAWN: "Withdrawn", EXPIRED: "Expired", ESCALATED: "Escalated",
@@ -151,6 +163,17 @@ export const STATUS_LABEL: Record<string, string> = {
   MANUAL: "Manual journal", CASH_VARIANCE: "Cash variance", REPAYMENT_REVERSAL: "Repayment reversal",
   DISBURSEMENT_REVERSAL: "Disbursement reversal", ASSET: "Asset", CONTRA_ASSET: "Contra-asset", LIABILITY: "Liability",
   EQUITY: "Equity", REVENUE: "Revenue", EXPENSE: "Expense", MEMO: "Memo",
+  CLOSED_PAID: "Closed, paid in full", CLOSED_EARLY_SETTLEMENT: "Closed, settled early", WRITTEN_OFF: "Written off",
+  ISSUED: "Issued", USED: "Used", BROKEN: "Broken", KEPT: "Kept", PARTLY_KEPT: "Partly kept", QUEUED: "Queued", SENT: "Sent", BLOCKED: "Blocked",
+  PHONE: "Phone call", VISIT: "Visit", SMS: "SMS", LETTER: "Letter", EMAIL: "Email",
+  BORROWER: "Borrower", CO_BORROWER: "Co-borrower", GUARANTOR: "Guarantor", REFERENCE: "Reference",
+  REACHED: "Reached", NO_ANSWER: "No answer", PROMISE: "Promise to pay", REFUSED: "Refused to pay", WRONG_NUMBER: "Wrong number",
+  RESCHEDULE: "Reschedule", EXTENSION: "Term extension", RATE_AMENDMENT: "Rate amendment", RESTRUCTURE: "Restructure", REFINANCE: "Refinance",
+  KEEP_DUE: "Keep overdue amounts due", SPREAD: "Spread overdue amounts", CAPITALISE: "Capitalise overdue amounts",
+  WET_SIGNATURE: "Wet signature", THUMBPRINT: "Thumbprint", OVERDUE_INSTALLMENT: "Overdue principal and interest",
+  OVERDUE_PRINCIPAL: "Overdue principal", DUE_REMINDER: "Repayment reminder", OVERDUE_NOTICE: "Overdue notice",
+  PAYMENT_RECEIVED: "Payment received", LOAN_CLOSED: "Loan closed", PRINCIPAL_OUTSTANDING: "Principal outstanding",
+  FEES_OUTSTANDING: "Fees outstanding", PENALTIES_OUTSTANDING: "Penalties outstanding",
 };
 
 /** Idempotency-Key header for financial commands (§15.1); keep the key for retries of the same action. */

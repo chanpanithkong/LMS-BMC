@@ -161,8 +161,12 @@ async def seed_initial_data(db: AsyncSession) -> None:
     await seed_document_categories(db)
     await seed_borrowers(db, branches, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
     await seed_products(db, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
+    await seed_pawn_product(db, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
+    await seed_test_gateway(db)
     await seed_templates(db, {u.username: u for u in (await db.execute(select(User))).scalars().all()})
     await seed_accounting(db)
+    from app.services.comms import seed_templates as seed_message_templates
+    await seed_message_templates(db)
     # __SEED_MASTER_DATA__  (call module seed functions here, e.g. await seed_customers(db))
     await db.commit()
 
@@ -274,6 +278,51 @@ def _pv(**kw):
     )
     base.update(kw)
     return base
+
+
+async def seed_test_gateway(db: AsyncSession) -> None:
+    """Phase 7: the built-in TEST payment provider (mobile-wallet channel). Its secret is random; staff use the
+    simulator on /gateway, which signs events itself, and can rotate the secret to call the webhook from outside."""
+    from app.core import crypto
+    from app.models.gateway import PaymentProvider
+    from app.services.gateway import new_secret
+
+    if (await db.execute(select(PaymentProvider).where(PaymentProvider.code == "TEST"))).scalar_one_or_none():
+        return
+    db.add(PaymentProvider(code="TEST", name="Test wallet", method="WALLET", secret_enc=crypto.encrypt(new_secret()),
+                           enabled=True, auto_post=True, is_test=True))
+
+
+async def seed_pawn_product(db: AsyncSession, users: dict) -> None:
+    """Phase 7: the pawn product (C5 simple-interest bullet, actual/365). Loan-to-value limit in collateral.ltv_pct;
+    extension rules in rescheduling (max_times, fee_pct); unredeemed-item process in delinquency.pawn."""
+    from datetime import datetime, timezone
+
+    from app.models.products import LoanProduct, LoanProductVersion
+
+    if (await db.execute(select(LoanProduct).where(LoanProduct.code == "PWN"))).scalar_one_or_none():
+        return
+    maker, checker = users.get("cranalyst"), users.get("credappr")
+    now = datetime.now(timezone.utc)
+    v = _pv(limits={"USD": {"min": "20", "max": "5000"}, "KHR": {"min": "80000", "max": "20000000"}}, min_term=1, max_term=6,
+            interest_method="SIMPLE", rate_unit="ANNUAL", default_rate=Decimal("36"), min_rate=Decimal("24"), max_rate=Decimal("36"),
+            day_count="ACT/365", frequencies=["AT_MATURITY"], amortisations=["BULLET"], fees=[],
+            penalty={"daily_rate_pct": "0", "base": "OVERDUE_INSTALLMENT", "grace_days": 0},
+            collateral={"required": True, "types": ["JEWELLERY", "ELECTRONICS", "MOTORCYCLE", "VEHICLE", "EQUIPMENT", "OTHER"],
+                        "min_coverage_pct": "0", "ltv_pct": "70"},
+            eligibility={"min_age": 18, "max_age": 80, "borrower_types": ["INDIVIDUAL"], "min_monthly_income_usd": "0"},
+            approval_matrix=[{"max_amount_usd": "1000000", "level": "BRMGR"}], required_documents=["ID"],
+            early_repayment={"allowed": True, "notice_days": 0, "fee_pct": "0", "interest_treatment": "ACCRUED_TO_DATE"},
+            rescheduling={"allowed": True, "max_times": 3, "min_paid_installments": 0, "extension_fee_pct": "1"},
+            delinquency={"par_buckets": [1, 30, 60, 90, 180], "write_off_days": 360,
+                         "pawn": {"grace_days": 30, "notice_days": 7, "holding_days": 30}})
+    p = LoanProduct(code="PWN", name_en="Pawn Loan", name_km="ប្រាក់កម្ចីបញ្ចាំ", description="Loans against pledged items held in the vault",
+                    product_type="PAWN_BACKED", status="ACTIVE", created_by=maker.id if maker else None)
+    p.versions = [LoanProductVersion(version_no=1, status="ACTIVE", effective_from=date(2026, 1, 1), change_summary="Initial version",
+                                     created_by=maker.id if maker else None, submitted_by=maker.id if maker else None, submitted_at=now,
+                                     decided_by=checker.id if checker else None, decided_at=now, **v)]
+    db.add(p)
+    await db.flush()
 
 
 async def seed_products(db: AsyncSession, users: dict) -> None:
@@ -409,13 +458,18 @@ CHART_OF_ACCOUNTS = [
     ("5100", "Write-off expense", "ចំណាយលុបចោលឥណទាន", "EXPENSE"),
     ("5200", "Operating expenses", "ចំណាយប្រតិបត្តិការ", "EXPENSE"),
     ("5900", "Cash over / short and rounding", "សាច់ប្រាក់លើស/ខ្វះ និងការបង្គត់", "EXPENSE"),
+    ("2900", "Migration suspense", "គណនីព្យួរសម្រាប់ការផ្ទេរទិន្នន័យ", "LIABILITY"),
     ("9000", "Memo: written-off loans", "កំណត់ចំណាំ៖ ឥណទានលុបចោល", "MEMO"),
+    ("9010", "Memo contra: written-off loans", "កំណត់ចំណាំផ្ទុយ៖ ឥណទានលុបចោល", "MEMO"),
 ]
 DEFAULT_MAPPINGS = {
     "CASH": "1000", "BANK_TRANSFER": "1010", "WALLET": "1010", "LOAN_PRINCIPAL": "1100", "INTEREST_RECEIVABLE": "1110",
     "FEE_RECEIVABLE": "1120", "PENALTY_RECEIVABLE": "1120", "INTEREST_INCOME": "4000", "FEE_INCOME": "4100",
     "PENALTY_INCOME": "4200", "UNAPPLIED": "2100", "CASH_OVER_SHORT": "5900",
 }
+# Phase 7 roles, added to existing installations when missing (write-off and recovery, §11.6 examples 7-8)
+PHASE7_MAPPINGS = {"LOAN_LOSS_ALLOWANCE": "1190", "WRITE_OFF_EXPENSE": "5100", "RECOVERY_INCOME": "4300",
+                   "WRITTEN_OFF_MEMO": "9000", "WRITTEN_OFF_MEMO_CONTRA": "9010"}
 
 
 async def seed_accounting(db: AsyncSession) -> None:
@@ -427,5 +481,11 @@ async def seed_accounting(db: AsyncSession) -> None:
             db.add(GLAccount(code=code, name_en=en, name_km=km, account_type=kind))
     if not (await db.execute(select(AccountMapping).limit(1))).scalar_one_or_none():
         for key, code in DEFAULT_MAPPINGS.items():
+            db.add(AccountMapping(key=key, account_code=code))
+    # §20.7: opening balances are posted against the migration suspense account, which must net to zero
+    if not (await db.execute(select(AccountMapping).where(AccountMapping.key == "MIGRATION_SUSPENSE"))).scalars().first():
+        db.add(AccountMapping(key="MIGRATION_SUSPENSE", account_code="2900"))
+    for key, code in PHASE7_MAPPINGS.items():
+        if not (await db.execute(select(AccountMapping).where(AccountMapping.key == key))).scalars().first():
             db.add(AccountMapping(key=key, account_code=code))
     await db.flush()

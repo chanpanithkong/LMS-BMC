@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.hardening import export_limit
 from app.core.deps import CurrentUser, get_client_ip, require_permission
 from app.models.auth import AuditLog, LoginHistory, User
 from app.schemas.common import ok
@@ -110,7 +111,7 @@ async def verify_chain(
     return ok({"valid": True, "checked": len(rows), "last_hash": prev})
 
 
-@router.get("/audit-logs/export")
+@router.get("/audit-logs/export", dependencies=[Depends(export_limit)])
 async def export_audit_logs(
     request: Request,
     entity_type: Optional[str] = None,

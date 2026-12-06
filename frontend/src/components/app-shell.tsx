@@ -555,7 +555,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  if (pathname === "/login" || pathname === "/reset-password" || pathname.startsWith("/p/")) {
+  // NFR-SEC-001: a privileged user without two-step sign-in can only use the account page until it is set up
+  const mfaBlocked = !!user?.mfa_setup_required && pathname !== "/account";
+  useEffect(() => {
+    if (mfaBlocked) router.replace("/account");
+  }, [mfaBlocked, router]);
+
+  if (pathname === "/login" || pathname === "/reset-password" || pathname.startsWith("/p/") || pathname === "/portal" || pathname.startsWith("/portal/")) {
     return <>{children}</>;
   }
 
@@ -903,7 +909,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </header>
 
           <main className="scrollbar-thin flex-1 overflow-x-hidden px-4 py-6 lg:px-8">
-            <div key={activeBranchId || "all"} className="mx-auto w-full max-w-[1500px]">{children}</div>
+            <div key={activeBranchId || "all"} className="mx-auto w-full max-w-[1500px]">
+              {user?.mfa_setup_required && (
+                <div className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">
+                  {tr("Your role requires two-step sign-in. Set up an authenticator app on your account page first.")}
+                </div>
+              )}
+              {mfaBlocked ? null : children}
+            </div>
           </main>
         </div>
       </div>

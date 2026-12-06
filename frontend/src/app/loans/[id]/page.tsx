@@ -11,12 +11,14 @@ import { GENERATED_DOC_TYPES, LABELS, errorText, fmtDate, fmtDateTime, fmtMoney,
 import { Badge, Button, Card, Input, Modal, Section, Select } from "@/components/ui";
 import { Field, KV, ReasonModal, ScheduleTable, StatusBadge, Tabs } from "@/components/lms-ui";
 import { LoanDisbursementPanel, LoanLedgerPanel, LoanServicingPanel } from "@/components/servicing";
+import { LoanWriteOffPanel } from "@/components/writeoff";
+import { LoanChargesPanel, LoanCollectionsPanel, LoanModificationsPanel, LoanSettlementPanel, LoanStatementPanel } from "@/components/lifecycle";
 
-type TabKey = "servicing" | "disbursement" | "ledger" | "terms" | "documents" | "security" | "history";
+type TabKey = "servicing" | "disbursement" | "ledger" | "terms" | "documents" | "security" | "history" | "collections" | "charges" | "settlement" | "modifications" | "statement" | "writeoff";
 
 export default function LoanDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { tr, lang } = useAuth();
+  const { tr, lang, can } = useAuth();
   const [l, setL] = useState<any>(null);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -31,7 +33,7 @@ export default function LoanDetailPage() {
     try {
       const x = await apiFetch<any>(`/loans/${id}`);
       setL(x); setErr("");
-      setTab((t) => t ?? (x.status === "ACTIVE" ? "servicing" : ["ACCEPTED", "PENDING_DISBURSEMENT"].includes(x.status) ? "disbursement" : "documents"));
+      setTab((t) => t ?? (x.status === "ACTIVE" || x.status.startsWith("CLOSED") ? "servicing" : ["ACCEPTED", "PENDING_DISBURSEMENT"].includes(x.status) ? "disbursement" : "documents"));
     } catch (e) { setErr(errorText(e)); }
   }, [id]);
   useEffect(() => { load(); }, [load]);
@@ -48,6 +50,7 @@ export default function LoanDetailPage() {
   if (!l) return <div className="p-8 text-center text-sm text-muted-foreground">{tr("Loading...")}</div>;
 
   const has = (x: string) => l.actions.includes(x);
+  const serviced = l.status === "ACTIVE" || l.status === "WRITTEN_OFF" || l.status.startsWith("CLOSED");
   const docType = gen.doc_type || (l.status === "PENDING_ACCEPTANCE" ? "LOAN_AGREEMENT" : "REPAYMENT_SCHEDULE");
   const cur = l.currency;
   const sorted = [...l.documents].sort((x: any, y: any) => (x.doc_type + x.language).localeCompare(y.doc_type + y.language) || y.version_no - x.version_no);
@@ -90,9 +93,15 @@ export default function LoanDetailPage() {
       )}
 
       <Tabs tabs={[
-        ...(l.status === "ACTIVE" || l.status === "CLOSED" ? [{ key: "servicing" as TabKey, label: "Repayments and balances" }] : []),
-        ...(["ACCEPTED", "PENDING_DISBURSEMENT", "ACTIVE", "CLOSED"].includes(l.status) ? [{ key: "disbursement" as TabKey, label: "Disbursement" }] : []),
-        ...(l.status === "ACTIVE" || l.status === "CLOSED" ? [{ key: "ledger" as TabKey, label: "Ledger" }] : []),
+        ...(serviced ? [{ key: "servicing" as TabKey, label: "Repayments and balances" }] : []),
+        ...(serviced && can("collections", "view") ? [{ key: "collections" as TabKey, label: "Collections" }] : []),
+        ...(serviced && can("charges", "view") ? [{ key: "charges" as TabKey, label: "Fees and penalties" }] : []),
+        ...(serviced ? [{ key: "settlement" as TabKey, label: "Settlement and closure" }] : []),
+        ...(serviced ? [{ key: "modifications" as TabKey, label: "Rescheduling" }] : []),
+        ...(serviced ? [{ key: "statement" as TabKey, label: "Statement" }] : []),
+        ...((l.status === "ACTIVE" || l.status === "WRITTEN_OFF") && can("writeoffs", "view") ? [{ key: "writeoff" as TabKey, label: "Write-off and recovery" }] : []),
+        ...(["ACCEPTED", "PENDING_DISBURSEMENT"].includes(l.status) || serviced ? [{ key: "disbursement" as TabKey, label: "Disbursement" }] : []),
+        ...(serviced ? [{ key: "ledger" as TabKey, label: "Ledger" }] : []),
         { key: "documents", label: "Agreements and documents", count: l.documents.length }, { key: "terms", label: "Terms and schedule" },
         { key: "security", label: "Collateral and guarantors", count: l.collateral.length + l.guarantors.length }, { key: "history", label: "History" }]}
         value={tab ?? "documents"} onChange={setTab} />
@@ -100,6 +109,12 @@ export default function LoanDetailPage() {
       {tab === "servicing" && <LoanServicingPanel loan={l} />}
       {tab === "disbursement" && <LoanDisbursementPanel loan={l} onChanged={load} />}
       {tab === "ledger" && <LoanLedgerPanel loanId={l.id} />}
+      {tab === "collections" && <LoanCollectionsPanel loan={l} />}
+      {tab === "charges" && <LoanChargesPanel loan={l} />}
+      {tab === "settlement" && <LoanSettlementPanel loan={l} onChanged={load} />}
+      {tab === "modifications" && <LoanModificationsPanel loan={l} onChanged={load} />}
+      {tab === "statement" && <LoanStatementPanel loan={l} />}
+      {tab === "writeoff" && <LoanWriteOffPanel loan={l} onChanged={load} />}
 
       {tab === "terms" && (
         <div className="space-y-5">

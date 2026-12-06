@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
+from app.core.hardening import export_limit
 from app.core.deps import CurrentUser, get_client_ip, require_permission
 from app.core.exceptions import conflict, not_found, unprocessable
 from app.models.accounting import (
@@ -274,7 +275,7 @@ async def list_journals(q: Optional[str] = None, status: Optional[str] = None, s
     return ok([_jout(j, names, current_user) for j in rows], page=page, page_size=page_size, total=total)
 
 
-@router.get("/journals/export")
+@router.get("/journals/export", dependencies=[Depends(export_limit)])
 async def export_journals(date_from: date, date_to: date, request: Request,
                           current_user: CurrentUser = Depends(require_permission("accounting", "export")),
                           db: AsyncSession = Depends(get_db)):

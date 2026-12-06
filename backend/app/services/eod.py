@@ -12,6 +12,10 @@ from app.core.deps import get_client_ip
 from app.core.exceptions import conflict, unprocessable
 from app.models.ledger import EodRun
 from app.models.origination import Loan
+from app.services import charges as chg
+from app.services import collections as coll
+from app.services import comms
+from app.services import lifecycle as lc
 from app.services import servicing as svc
 from app.services.common import record_audit_log
 
@@ -33,7 +37,9 @@ async def _run_one(db: AsyncSession, request: Request, user, d: date) -> EodRun:
     await db.commit()
     try:
         accrued: dict[str, Decimal] = defaultdict(Decimal)
-        billed = applied = 0
+        penalties: dict[str, Decimal] = defaultdict(Decimal)
+        billed = applied = closed = 0
+        executed = await _execute_modifications(db, user, d)  # WF-11: accepted modifications on their effective date
         loans = (await db.execute(select(Loan).where(Loan.status == "ACTIVE").order_by(Loan.account_no))).scalars().all()
         for loan in loans:
             async with svc.loan_lock(loan.id):
@@ -43,16 +49,29 @@ async def _run_one(db: AsyncSession, request: Request, user, d: date) -> EodRun:
                     continue
                 accrued[loan.currency] += await svc.accrue(ctx, d)
                 billed += await svc.bill_due(ctx, d)
+                penalties[loan.currency] += await chg.recalc_penalties(ctx, d, "End of day")  # FR-PEN-002
                 if await svc.apply_unapplied(ctx, d):
                     applied += 1
                 await svc.snapshot(ctx, d)
+                if await lc.auto_close(ctx):
+                    closed += 1
+                else:
+                    await coll.refresh_case(ctx, d)  # FR-COLL-003/008
                 await db.flush()
+        promises = await coll.evaluate_promises(db, d)
+        follow_ups = await coll.follow_ups_due(db, d)
+        messages = {}
+        if d == date.today():
+            queued = await comms.reminders(db, d)
+            messages = {"queued": queued, **(await comms.dispatch(db))}
         await db.commit()
         expired = await _expire(db, request, user)
         recon = await svc.reconcile(db)
         run = (await db.execute(select(EodRun).where(EodRun.business_date == d))).scalar_one()
         run.status, run.loans_processed, run.completed_at = "COMPLETED", len(loans), datetime.now(timezone.utc)
         run.summary = {"accrued": {k: str(v) for k, v in accrued.items()}, "installments_billed": billed,
+                       "penalties": {k: str(v) for k, v in penalties.items()}, "loans_closed": closed,
+                       "modifications_executed": executed, "promises": promises, "follow_ups": follow_ups, "messages": messages,
                        "unapplied_applications": applied, "applications_expired": expired, "reconciliation": recon}
         await record_audit_log(db, user_id=user.id, role_code=user.role_code, client_ip=get_client_ip(request), endpoint=str(request.url.path),
                                action="RUN_EOD", entity_type="EodRun", entity_id=str(run.id), old_values=None,
@@ -65,6 +84,26 @@ async def _run_one(db: AsyncSession, request: Request, user, d: date) -> EodRun:
         run.status, run.error = "FAILED", str(getattr(e, "message", e))[:2000]
         await db.commit()
         raise conflict("EOD_FAILED", f"End of day for {d.isoformat()} failed: {run.error}", "ការបិទថ្ងៃបរាជ័យ")
+
+
+async def _execute_modifications(db: AsyncSession, user, d: date) -> list[str]:
+    from app.models.servicing import LoanModification
+
+    done = []
+    mods = (await db.execute(select(LoanModification).where(LoanModification.status == "ACCEPTED",
+                                                            LoanModification.effective_date <= d))).scalars().all()
+    for m in mods:
+        loan = (await db.execute(select(Loan).where(Loan.id == m.loan_id))).scalar_one()
+        if loan.status != "ACTIVE":
+            continue
+        async with svc.loan_lock(loan.id):
+            await svc.lock_loan(db, loan.id)
+            ctx = await svc.load_ctx(db, loan, user.id)
+            await lc.execute_modification(ctx, m, await lc.product_version(db, loan))
+            m.status, m.executed_at, m.executed_by = "EXECUTED", datetime.now(timezone.utc), user.id
+            await db.flush()
+            done.append(m.number)
+    return done
 
 
 async def _expire(db: AsyncSession, request: Request, user) -> list[str]:

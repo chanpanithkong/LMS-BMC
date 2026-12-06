@@ -301,13 +301,25 @@ def generate_schedule(t: Terms, holidays: Iterable[date] = (), weekend: Iterable
 
 
 def internal_rate(amount: int, payments: list[int]) -> Fraction:
-    """Per-period IRR by bisection (FR-CALC-008 effective-rate disclosure)."""
-    def npv(r: Fraction) -> Fraction:
-        pv, f = Fraction(0), Fraction(1)
-        for p in payments:
-            f = f / (1 + r)
-            pv += p * f
-        return pv - amount
+    """Per-period IRR by bisection (FR-CALC-008 effective-rate disclosure).
+
+    NPV is evaluated in 50-digit decimal arithmetic: exact fractions grow without bound over long schedules
+    (260 weekly installments took tens of seconds); 50 digits is far beyond the 1e-18 bisection step and the
+    disclosed precision, so the result is unchanged.
+    """
+    import decimal
+    ctx = decimal.Context(prec=50)
+    pays = [Decimal(p) for p in payments]
+    amt = Decimal(amount)
+
+    def npv(r: Fraction) -> Decimal:
+        d = ctx.divide(Decimal(r.numerator), Decimal(r.denominator))
+        v = ctx.divide(Decimal(1), ctx.add(Decimal(1), d))
+        pv, f = Decimal(0), Decimal(1)
+        for p in pays:
+            f = ctx.multiply(f, v)
+            pv = ctx.add(pv, ctx.multiply(p, f))
+        return ctx.subtract(pv, amt)
 
     lo, hi = Fraction(0), Fraction(1)
     for _ in range(60):

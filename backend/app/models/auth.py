@@ -239,3 +239,13 @@ class Notification(Base, UUIDMixin, TimestampMixin):
     entity_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     read_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RateLimitCounter(Base, UUIDMixin):
+    """Phase 7: fixed-window request counters shared by every API worker (RATE_LIMIT_BACKEND=database)."""
+
+    __tablename__ = "rate_limit_counters"
+
+    key: Mapped[str] = mapped_column(String(200), unique=True, nullable=False)
+    count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)

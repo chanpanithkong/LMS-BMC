@@ -38,7 +38,8 @@ LOAN_TRANSITIONS = {
     "PENDING_DISBURSEMENT": ["ACTIVE", "CANCELLED"],
     # ACTIVE -> PENDING_DISBURSEMENT only through an approved disbursement reversal (FR-DISB-010).
     "ACTIVE": ["CLOSED_PAID", "CLOSED_EARLY_SETTLEMENT", "WRITTEN_OFF", "PENDING_DISBURSEMENT"],
-    "CLOSED_PAID": [], "CLOSED_EARLY_SETTLEMENT": [], "WRITTEN_OFF": [], "CANCELLED": [],
+    # FR-CLS-008: a closed loan reopens only through an approved correction (reversal of the final payment).
+    "CLOSED_PAID": ["ACTIVE"], "CLOSED_EARLY_SETTLEMENT": ["ACTIVE"], "WRITTEN_OFF": [], "CANCELLED": [],
 }
 CLOSED_LOAN_STATUSES = ("CLOSED_PAID", "CLOSED_EARLY_SETTLEMENT", "CANCELLED")
 
@@ -231,6 +232,7 @@ class Loan(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "loans"
 
     account_no: Mapped[str] = mapped_column(String(30), unique=True, nullable=False, index=True)
+    legacy_ref: Mapped[Optional[str]] = mapped_column(String(40), nullable=True, index=True)  # §20.7 legacy number
     application_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("loan_applications.id"), nullable=False, unique=True)
     borrower_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("borrowers.id"), nullable=False, index=True)
     branch_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("branches.id"), nullable=False, index=True)

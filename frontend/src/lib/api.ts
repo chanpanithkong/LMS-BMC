@@ -9,10 +9,11 @@ export function getAccessToken(): string | null {
   return localStorage.getItem("app_access_token");
 }
 
-export function setTokens(access: string, refresh?: string) {
+// The refresh token lives only in the HttpOnly cookie set by the API (phase 7); scripts never see it.
+export function setTokens(access: string) {
   if (typeof window === "undefined") return;
   localStorage.setItem("app_access_token", access);
-  if (refresh) localStorage.setItem("app_refresh_token", refresh);
+  localStorage.removeItem("app_refresh_token");
 }
 
 export function clearTokens() {
@@ -55,20 +56,19 @@ export class ApiError extends Error {
 }
 
 async function tryRefresh(): Promise<string | null> {
-  const refresh = typeof window !== "undefined" ? localStorage.getItem("app_refresh_token") : null;
-  if (!refresh) return null;
+  if (typeof window === "undefined") return null;
   try {
     const res = await fetch(`${API_BASE}/auth/refresh`, {
       method: "POST",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: refresh }),
+      body: "{}",
     });
     if (!res.ok) return null;
     const json = await res.json();
     const newAccess = json?.data?.access_token;
-    const newRefresh = json?.data?.refresh_token;
     if (newAccess) {
-      setTokens(newAccess, newRefresh);
+      setTokens(newAccess);
       return newAccess;
     }
     return null;

@@ -10,10 +10,16 @@ from fastapi.responses import JSONResponse
 from app.api.v1 import auth, dashboard, notifications, settings as settings_router, users
 from app.api.v1 import audit, borrowers, documents, org, products
 from app.api.v1 import accounting, applications, collateral, disbursements, loans, repayments
+from app.api.v1 import collections, communications, fees, lifecycle, reports
+from app.api.v1 import migration
+from app.api.v1 import gateway, pawn, portal, writeoffs
 # __MODULE_ROUTER_IMPORTS__  (add: from app.api.v1 import customers, invoices, ...)
 from app.core.config import get_settings
 from app.core.database import AsyncSessionLocal, Base, engine
 from app.core.exceptions import AppException
+from app.core.hardening import SecurityHeadersMiddleware
+from app.core.integrity import install_integrity_triggers
+from app.core.schema_sync import sync_columns
 from app.services.seed import seed_initial_data
 import app.models  # noqa: F401  (registers every table on Base.metadata)
 
@@ -33,7 +39,9 @@ async def _housekeeping_loop() -> None:
         while True:
             try:
                 async with AsyncSessionLocal() as db:  # noqa: F841
-                    pass  # __HOUSEKEEPING_JOBS__
+                    from app.services.scheduler import run_jobs
+                    await run_jobs(db)  # scheduled end of day, retention notice (phase 7)
+                    # __HOUSEKEEPING_JOBS__
             except Exception as exc:  # pragma: no cover
                 logger.warning("Background housekeeping iteration failed: %s", exc)
             await asyncio.sleep(interval)
@@ -43,9 +51,14 @@ async def _housekeeping_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # NFR-SEC-010: refuse to start in production with development secrets or settings.
+    if settings.is_production and settings.production_problems():
+        raise RuntimeError("Unsafe production settings: " + "; ".join(settings.production_problems()))
     # Dev convenience: create tables on start-up. Production schema changes go through Alembic.
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        await conn.run_sync(lambda c: sync_columns(c, Base.metadata))
+        await conn.run_sync(install_integrity_triggers)  # AC-08: posted money records are append-only
     async with AsyncSessionLocal() as db:
         await seed_initial_data(db)
 
@@ -66,10 +79,13 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
-    openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
-    docs_url="/docs",
+    openapi_url=f"{settings.API_V1_PREFIX}/openapi.json" if settings.api_docs_enabled else None,
+    docs_url="/docs" if settings.api_docs_enabled else None,
+    redoc_url="/redoc" if settings.api_docs_enabled else None,
     lifespan=lifespan,
 )
+
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -90,7 +106,10 @@ async def add_request_id_header(request: Request, call_next):
 
 @app.exception_handler(AppException)
 async def app_exception_handler(request: Request, exc: AppException):
-    return JSONResponse(status_code=exc.status_code, content=exc.detail)
+    headers = None
+    if exc.status_code == 429 and isinstance(exc.details, dict) and exc.details.get("retry_after_seconds"):
+        headers = {"Retry-After": str(exc.details["retry_after_seconds"])}
+    return JSONResponse(status_code=exc.status_code, content=exc.detail, headers=headers)
 
 
 @app.exception_handler(RequestValidationError)
@@ -116,7 +135,16 @@ async def health_live():
 
 @app.get("/health/ready")
 async def health_ready():
-    return {"status": "ready", "version": settings.APP_VERSION}
+    """Readiness for the load balancer: the database answers (NFR-AVAIL). Detailed go-live checks: /api/v1/go-live/readiness."""
+    from fastapi.responses import JSONResponse
+    from sqlalchemy import text as _text
+    from app.core.database import engine
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(_text("SELECT 1"))
+    except Exception:
+        return JSONResponse({"status": "unavailable", "database": "down", "version": settings.APP_VERSION}, status_code=503)
+    return {"status": "ready", "database": "up", "version": settings.APP_VERSION}
 
 
 api_routers = [
@@ -136,6 +164,16 @@ api_routers = [
     disbursements.router,
     repayments.router,
     accounting.router,
+    collections.router,
+    fees.router,
+    lifecycle.router,
+    communications.router,
+    reports.router,
+    migration.router,
+    writeoffs.router,
+    pawn.router,
+    gateway.router,
+    portal.router,
     # __MODULE_ROUTERS__
 ]
 for r in api_routers:

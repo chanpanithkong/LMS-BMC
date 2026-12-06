@@ -4,13 +4,14 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
-  AlertTriangle, ArrowLeft, Building2, CheckCircle2, Eye, EyeOff, FileText, History, Link2, MessageSquareWarning,
+  AlertTriangle, ArrowLeft, Building2, CheckCircle2, Eye, EyeOff, FileText, History, Link2, Mail, MessageSquareWarning,
   Plus, ShieldAlert, Trash2, Upload, User, Wallet,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { apiFetch, getApiBase } from "@/lib/api";
 import { ADDRESS_PARTS, ID_TYPE_LABEL, LABELS, addressLine, errorText, fmtDate, fmtDateTime, fmtMoney, lmsTone } from "@/lib/lms";
 import { Badge, Button, Card, Input, Modal, Section, Select } from "@/components/ui";
+import { BorrowerConsentPanel } from "@/components/lifecycle";
 
 interface Contact { id: string; kind: string; name: string; relationship: string; phone: string; position?: string; id_masked?: string }
 interface Income { id: string; source: string; amount: string; currency: string; frequency: string; evidence?: string }
@@ -37,6 +38,7 @@ const TABS = [
   { key: "contacts", label: "Contacts", icon: Building2 },
   { key: "documents", label: "Documents", icon: FileText },
   { key: "notes", label: "Notes & complaints", icon: MessageSquareWarning },
+  { key: "consent", label: "Consent & messages", icon: Mail },
   { key: "history", label: "History", icon: History },
 ] as const;
 
@@ -388,6 +390,8 @@ export default function BorrowerProfilePage() {
           </ul>
         </Section>
       )}
+
+      {tab === "consent" && <BorrowerConsentPanel borrowerId={id} />}
 
       {tab === "history" && (
         <div className="grid gap-5 lg:grid-cols-3">

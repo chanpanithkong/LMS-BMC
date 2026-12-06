@@ -10,7 +10,8 @@ from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db
 from app.core.deps import CurrentUser, get_client_ip, get_current_user
-from app.core.exceptions import AppException, not_found, unauthorized, unprocessable
+from app.core.config import get_settings
+from app.core.exceptions import AppException, forbidden, not_found, unauthorized, unprocessable
 from app.core.security import (
     build_totp_uri,
     create_access_token,
@@ -76,6 +77,11 @@ class PasswordResetConfirmRequest(BaseModel):
     new_password: str = Field(..., min_length=8, max_length=128)
 
 
+def _mfa_setup_required(user: User) -> bool:
+    from app.core.hardening import mfa_setup_required
+    return mfa_setup_required(user.role.code, bool(user.mfa_enabled))
+
+
 def _serialize_user(user: User, perms: Dict[str, Dict[str, bool]]) -> Dict[str, Any]:
     return {
         "id": str(user.id),
@@ -90,6 +96,8 @@ def _serialize_user(user: User, perms: Dict[str, Dict[str, bool]]) -> Dict[str, 
         "branch_id": str(user.branch_id) if user.branch_id else None,
         "preferred_lang": user.preferred_lang,
         "mfa_enabled": user.mfa_enabled,
+        "mfa_setup_required": _mfa_setup_required(user),
+        "mfa_required": get_settings().mfa_enforced and user.role.code in get_settings().MFA_REQUIRED_ROLES,
         "permissions": perms,
     }
 
@@ -121,12 +129,8 @@ async def login(
     db: AsyncSession = Depends(get_db),
 ):
     ip = get_client_ip(request)
-    now_ts = datetime.now(timezone.utc).timestamp()
-    recent = [t for t in _login_attempts.get(ip, []) if now_ts - t < 60]
-    if len(recent) >= 30:
-        raise unauthorized("ERR_RATE_LIMITED", "Too many login attempts. Please retry in 1 minute.")
-    recent.append(now_ts)
-    _login_attempts[ip] = recent
+    from app.core.hardening import hit_async  # NFR-SEC-007: login 10/min per IP (LOGIN_RATE_PER_MIN)
+    await hit_async(f"login:{ip}", get_settings().LOGIN_RATE_PER_MIN, 60)
 
     stmt = (
         select(User)
@@ -224,22 +228,33 @@ async def login(
     )
     await db.commit()
 
-    response.set_cookie(
-        key="refresh_token",
-        value=refresh_token,
-        httponly=True,
-        samesite="strict",
-        max_age=7 * 24 * 3600,
-    )
+    _set_refresh_cookie(response, refresh_token)
     return ok(
         {
             "access_token": access_token,
-            "refresh_token": refresh_token,
+            **({"refresh_token": refresh_token} if _token_in_body() else {}),
             "token_type": "bearer",
             "user": _serialize_user(user, perms),
             "permissions": perms,
         }
     )
+
+
+def _cookie_path() -> str:
+    return f"{get_settings().API_V1_PREFIX}/auth"
+
+
+def _token_in_body() -> bool:
+    """Phase 7: browsers keep the refresh token only in the HttpOnly cookie. Production never returns it in the body."""
+    s = get_settings()
+    return (not s.is_production) if s.REFRESH_TOKEN_IN_BODY is None else bool(s.REFRESH_TOKEN_IN_BODY)
+
+
+def _set_refresh_cookie(response: Response, token: str) -> None:
+    s = get_settings()
+    secure = s.is_production if s.COOKIE_SECURE is None else bool(s.COOKIE_SECURE)
+    response.set_cookie(key="refresh_token", value=token, httponly=True, samesite="strict", secure=secure,
+                        max_age=7 * 24 * 3600, path=_cookie_path())
 
 
 @router.post("/refresh")
@@ -289,14 +304,8 @@ async def refresh_access_token(
     db.add(RefreshToken(user_id=user.id, jti=new_jti, family_id=stored.family_id, expires_at=new_exp))
     await db.commit()
 
-    response.set_cookie(
-        key="refresh_token",
-        value=new_refresh,
-        httponly=True,
-        samesite="strict",
-        max_age=7 * 24 * 3600,
-    )
-    return ok({"access_token": new_access, "refresh_token": new_refresh, "token_type": "bearer"})
+    _set_refresh_cookie(response, new_refresh)
+    return ok({"access_token": new_access, **({"refresh_token": new_refresh} if _token_in_body() else {}), "token_type": "bearer"})
 
 
 @router.post("/logout")
@@ -317,7 +326,8 @@ async def logout(
                 await db.commit()
         except Exception:
             pass
-    response.delete_cookie("refresh_token")
+    response.delete_cookie("refresh_token", path=_cookie_path())
+    response.delete_cookie("refresh_token")  # cookies set before phase 7 had the default path
     return ok({"logged_out": True})
 
 
@@ -385,8 +395,11 @@ async def list_my_login_history(
 @router.post("/password-reset/request")
 async def request_password_reset(
     payload: PasswordResetRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
+    from app.core.hardening import hit_async
+    await hit_async(f"reset:{get_client_ip(request)}", get_settings().RESET_RATE_PER_15MIN, 900)
     ident = payload.username_or_email.strip()
     user = (
         await db.execute(select(User).where((User.username == ident) | (User.email == ident), User.is_active == True))
@@ -394,7 +407,11 @@ async def request_password_reset(
     if not user:
         return ok({"sent": True, "message": "If an account exists, a reset token has been generated."})
     token = create_password_reset_token(str(user.id))
-    return ok({"sent": True, "reset_token": token, "username": user.username})
+    if get_settings().is_production:  # never disclose the token in the response; it goes to the user's email
+        from app.services.comms import send_reset_email
+        await send_reset_email(db, user, token)
+        return ok({"sent": True, "message": "If an account exists, a reset link has been sent to its email address."})
+    return ok({"sent": True, "reset_token": token, "username": user.username})  # development and test only
 
 
 @router.post("/password-reset/confirm")
@@ -464,6 +481,9 @@ async def disable_mfa(
 ):
     if not verify_password(payload.password, current_user.user.password_hash):
         raise unauthorized("INVALID_CREDS", "Password is incorrect")
+    from app.core.hardening import mfa_setup_required
+    if mfa_setup_required(current_user.role_code, False):
+        raise forbidden("Two-step sign-in is mandatory for your role and cannot be switched off")
     current_user.user.mfa_enabled = False
     current_user.user.mfa_secret = None
     await db.commit()

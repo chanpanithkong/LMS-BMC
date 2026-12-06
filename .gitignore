@@ -77,3 +77,8 @@ desktop.ini
 # Logs
 *.log
 logs/
+
+# Backups and generated reports (phase 6)
+backend/backups/
+backups/
+ac07_reconciliation_report.md
