@@ -7,7 +7,7 @@ import { Archive, FileText, History, Link2, Lock, Search, Upload } from "lucide-
 import { RetentionModal } from "@/components/retention";
 import { useAuth } from "@/components/auth-provider";
 import { apiFetch, apiFetchPage, getApiBase, PageMeta } from "@/lib/api";
-import { errorText, fmtDate, fmtDateTime } from "@/lib/lms";
+import { errorText, fmtDate, fmtDateTime, statusLabel } from "@/lib/lms";
 import { Badge, Button, Card, Input, Modal, PageHeader, PaginationBar, Select } from "@/components/ui";
 
 interface Version { version_no: number; file_name: string; content_type: string; size_bytes: number; sha256: string; note?: string; uploaded_by?: string; created_at: string }
@@ -169,7 +169,7 @@ function DocumentsInner() {
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone={toneFor(detail.classification)}>{catName(detail)}</Badge>
               <span className="text-xs text-muted-foreground">{tr("Retain until")} {fmtDate(detail.retention_until)}</span>
-              {detail.legal_hold && <Badge tone="rose"><Lock className="mr-1 size-3" />Legal hold</Badge>}
+              {detail.legal_hold && <Badge tone="rose"><Lock className="mr-1 size-3" />{tr("Legal hold")}</Badge>}
             </div>
             <div>
               <h4 className="mb-2 text-xs font-semibold uppercase text-muted-foreground khmer-safe">{tr("Versions")}</h4>
@@ -206,7 +206,7 @@ function DocumentsInner() {
               <h4 className="mb-2 text-xs font-semibold uppercase text-muted-foreground khmer-safe">{tr("Access log")}</h4>
               <ul className="max-h-48 space-y-1 overflow-y-auto text-xs">
                 {access.map((a, k) => (
-                  <li key={k} className="flex gap-2"><span className="w-32 tabular-nums text-muted-foreground">{fmtDateTime(a.at)}</span><Badge tone="indigo">{a.action}</Badge><span>v{a.version_no} · {a.user ?? "—"} · {a.client_ip}</span></li>
+                  <li key={k} className="flex gap-2"><span className="w-32 tabular-nums text-muted-foreground">{fmtDateTime(a.at)}</span><Badge tone="indigo">{tr(statusLabel(a.action))}</Badge><span>v{a.version_no} · {a.user ?? "—"} · {a.client_ip}</span></li>
                 ))}
               </ul>
             </div>

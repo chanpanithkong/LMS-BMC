@@ -517,7 +517,7 @@ function ReconTab({ setErr }: { setErr: (m: string) => void }) {
             <TableHead cols={["Loan", "Component", ["Cache", "r"], ["Ledger", "r"]]} />
             <tbody className="divide-y divide-border">
               {r.cache_differences.map((d: any, i: number) => (
-                <tr key={i}><td className="px-2 py-2 font-mono text-xs">{d.loan}</td><td className="px-2 py-2 text-xs">{d.component}</td>
+                <tr key={i}><td className="px-2 py-2 font-mono text-xs">{d.loan}</td><td className="px-2 py-2 text-xs khmer-safe">{tr(statusLabel(d.component))}</td>
                   <td className="px-2 py-2 text-right font-mono text-xs">{d.cache}</td><td className="px-2 py-2 text-right font-mono text-xs">{d.ledger}</td></tr>
               ))}
             </tbody>

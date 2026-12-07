@@ -32,7 +32,7 @@ function Cell({ v, type, row, currency }: { v: any; type: string; row: any; curr
     case "status": return <StatusBadge status={String(v)} />;
     case "flag": return v ? <Badge tone="rose">{tr("Yes")}</Badge> : <span className="text-muted-foreground">—</span>;
     case "link": return row._loan_id ? <Link href={`/loans/${row._loan_id}`} className="font-mono text-primary hover:underline">{v}</Link> : <span className="font-mono">{v}</span>;
-    default: return <span className="khmer-safe">{String(v)}</span>;
+    default: return <span className="khmer-safe">{tr(String(v))}</span>;
   }
 }
 

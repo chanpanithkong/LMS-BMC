@@ -148,7 +148,7 @@ export default function CollateralDetailPage() {
         <Section title="History">
           <ol className="space-y-1 text-xs">
             {[...a.history].reverse().map((h: any, i: number) => (
-              <li key={i} className="khmer-safe"><span className="text-muted-foreground">{fmtDateTime(h.at)}</span> · <b>{h.action}</b> · {h.by}{h.reason ? ` · ${h.reason}` : ""}</li>
+              <li key={i} className="khmer-safe"><span className="text-muted-foreground">{fmtDateTime(h.at)}</span> · <b>{tr(statusLabel(h.action))}</b> · {h.by}{h.reason ? ` · ${h.reason}` : ""}</li>
             ))}
           </ol>
         </Section>

@@ -64,7 +64,7 @@ function Overview() {
         </div>
       ))}
       <Card className="space-y-1 p-4 text-[11px] text-muted-foreground khmer-safe">
-        <div><b>DPD</b>: {s.definitions.dpd}</div><div><b>PAR</b>: {s.definitions.par}</div>
+        <div><b>DPD</b>: {tr(s.definitions.dpd)}</div><div><b>PAR</b>: {tr(s.definitions.par)}</div>
       </Card>
     </div>
   );

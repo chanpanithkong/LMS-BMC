@@ -7,7 +7,7 @@ import Link from "next/link";
 import { Activity, AlertTriangle, Banknote, BarChart3, ClipboardList, Coins, Gavel, Landmark, Percent, TrendingUp, Users } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { apiFetch } from "@/lib/api";
-import { fmtDateTime, fmtMoney } from "@/lib/lms";
+import { fmtDateTime, fmtMoney, statusLabel } from "@/lib/lms";
 import { StatusBadge } from "@/components/lms-ui";
 import { Card, PageHeader, Section, Select, StatCard } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
@@ -93,7 +93,7 @@ export default function DashboardPage() {
       {p && (
         <>
           <Section title="Disbursed and collected, last 6 months" description={cur}>
-            <TrendChart data={(data?.series ?? []).map((r) => ({ ...r, month: r.label }))}
+            <TrendChart data={(data?.series ?? []).map((r) => ({ ...r, month: String(r.label).replace(/^[A-Z][a-z]{2}/, (m: string) => tr(m)) }))}
               series={[{ key: "disbursed", label: tr("Disbursed") }, { key: "collected", label: tr("Collected") }]} />
           </Section>
           <div className="grid gap-5 lg:grid-cols-2">
@@ -115,7 +115,7 @@ export default function DashboardPage() {
           </div>
           <Card className="space-y-1 p-4 text-[11px] text-muted-foreground khmer-safe">
             <div className="font-semibold">{tr("Definitions")} · {tr("as of")} {fmtDateTime(p.as_of)}</div>
-            {Object.entries(p.definitions ?? {}).map(([k, v]) => <div key={k}><b>{tr(k.replaceAll("_", " "))}</b>: {String(v)}</div>)}
+            {Object.entries(p.definitions ?? {}).map(([k, v]) => <div key={k}><b>{tr(k.replaceAll("_", " "))}</b>: {tr(String(v))}</div>)}
           </Card>
         </>
       )}
@@ -127,7 +127,7 @@ export default function DashboardPage() {
         <ul className="divide-y divide-border text-sm">
           {(data?.recent_activity ?? []).map((a, i) => (
             <li key={i} className="flex items-center justify-between py-2">
-              <span><b className="font-medium">{a.action}</b> · {a.entity_type}</span>
+              <span><b className="font-medium">{tr(statusLabel(a.action))}</b> · {a.entity_type}</span>
               <span className="text-xs text-muted-foreground">{fmtDateTime(a.created_at)}</span>
             </li>
           ))}

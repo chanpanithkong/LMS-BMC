@@ -173,7 +173,7 @@ export const STATUS_LABEL: Record<string, string> = {
   BORROWER: "Borrower", CO_BORROWER: "Co-borrower", GUARANTOR: "Guarantor", REFERENCE: "Reference",
   REACHED: "Reached", NO_ANSWER: "No answer", PROMISE: "Promise to pay", REFUSED: "Refused to pay", WRONG_NUMBER: "Wrong number",
   RESCHEDULE: "Reschedule", EXTENSION: "Term extension", RATE_AMENDMENT: "Rate amendment", RESTRUCTURE: "Restructure", REFINANCE: "Refinance",
-  RATE_RESET: "Rate reset (index)", TRANCHE: "Tranche disbursement", APPLIED: "Applied",
+  RATE_RESET: "Rate reset (index)", USD: "USD", KHR: "KHR", A4: "A4", TRANCHE: "Tranche disbursement", APPLIED: "Applied",
   KEEP_DUE: "Keep overdue amounts due", SPREAD: "Spread overdue amounts", CAPITALISE: "Capitalise overdue amounts",
   WET_SIGNATURE: "Wet signature", THUMBPRINT: "Thumbprint", OVERDUE_INSTALLMENT: "Overdue principal and interest",
   OVERDUE_PRINCIPAL: "Overdue principal", DUE_REMINDER: "Repayment reminder", OVERDUE_NOTICE: "Overdue notice",

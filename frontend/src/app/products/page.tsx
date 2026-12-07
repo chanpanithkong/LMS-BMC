@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Package, Plus } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { apiFetch } from "@/lib/api";
-import { LABELS, PRODUCT_TYPES, errorText, fmtDate, lmsTone } from "@/lib/lms";
+import { LABELS, PRODUCT_TYPES, errorText, fmtDate, lmsTone, statusLabel } from "@/lib/lms";
 import { Badge, Button, Card, Input, Modal, PageHeader, Select } from "@/components/ui";
 import { VersionForm, draftFromVersion, versionPayload } from "@/components/product-version-form";
 
@@ -63,7 +63,7 @@ function ProductsInner() {
                   <div>
                     <div className="font-mono text-xs font-semibold text-muted-foreground">{p.code}</div>
                     <div className="text-base font-semibold khmer-safe">{lang === "km" && p.name_km ? p.name_km : p.name_en}</div>
-                    <div className="text-xs text-muted-foreground">{tr(p.product_type.charAt(0) + p.product_type.slice(1).toLowerCase().replace("_", "-"))}</div>
+                    <div className="text-xs text-muted-foreground">{tr(statusLabel(p.product_type))}</div>
                   </div>
                   <div className="flex flex-col items-end gap-1">
                     <Badge tone={lmsTone(p.status)} dot>{tr(p.status === "ACTIVE" ? "Active" : "Retired")}</Badge>

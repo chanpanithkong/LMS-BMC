@@ -753,9 +753,9 @@ export function MessageTable({ rows, showLoan, onChanged, onError }: { rows: any
           {rows.map((m) => (
             <tr key={m.id}><td className={`${td} text-xs`}>{fmtDateTime(m.created_at)}</td>
               {showLoan && <td className={`${td} font-mono text-xs`}>{m.loan_id ? <a href={`/loans/${m.loan_id}`} className="text-primary hover:underline">{m.account_no}</a> : "—"}</td>}
-              <td className={`${td} text-xs`}>{tr(statusLabel(m.template_code))} · {m.language}</td><td className={`${td} text-xs`}>{m.channel}</td>
+              <td className={`${td} text-xs`}>{tr(statusLabel(m.template_code))} · {m.language}</td><td className={`${td} text-xs khmer-safe`}>{tr(statusLabel(m.channel))}</td>
               <td className={`${td} font-mono text-xs`}>{m.recipient ?? "—"}</td>
-              <td className={td}><StatusBadge status={m.status} />{m.last_error && <div className="max-w-[220px] truncate text-[11px] text-muted-foreground" title={m.last_error}>{m.last_error}</div>}</td>
+              <td className={td}><StatusBadge status={m.status} />{m.last_error && <div className="max-w-[220px] truncate text-[11px] text-muted-foreground" title={tr(m.last_error)}>{tr(m.last_error)}</div>}</td>
               <td className={num}>{m.attempts}</td>
               <td className={`${td} text-right`}><div className="flex justify-end gap-1">
                 <Button size="sm" variant="outline" onClick={() => setView(m)}>{tr("View")}</Button>

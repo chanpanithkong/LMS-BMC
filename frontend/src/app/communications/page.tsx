@@ -57,7 +57,7 @@ function Templates() {
             {rows.map((t) => (
               <tr key={t.id}>
                 <td className="px-2 py-2 text-xs font-medium">{tr(statusLabel(t.code))}{t.mandatory && <Badge tone="amber" className="ml-1">{tr("Mandatory")}</Badge>}</td>
-                <td className="px-2 py-2 text-xs">{t.channel}</td><td className="px-2 py-2 text-xs">{tr(statusLabel(t.language))}</td>
+                <td className="px-2 py-2 text-xs khmer-safe">{tr(statusLabel(t.channel))}</td><td className="px-2 py-2 text-xs">{tr(statusLabel(t.language))}</td>
                 <td className="max-w-md px-2 py-2 text-xs khmer-safe">{t.subject && <div className="font-semibold">{t.subject}</div>}<div className="line-clamp-2 text-muted-foreground">{t.body}</div></td>
                 <td className="px-2 py-2 text-xs">v{t.version_no}</td>
                 <td className="px-2 py-2"><Badge tone={t.is_active ? "emerald" : "slate"}>{tr(t.is_active ? "Active" : "Inactive")}</Badge></td>

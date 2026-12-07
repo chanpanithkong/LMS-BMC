@@ -4,7 +4,7 @@ import React, { Fragment, useCallback, useEffect, useState } from "react";
 import { FileDown, ScrollText, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { apiFetch, apiFetchPage, downloadFile, PageMeta } from "@/lib/api";
-import { errorText, fmtDateTime } from "@/lib/lms";
+import { errorText, fmtDateTime, statusLabel } from "@/lib/lms";
 import { Badge, Button, Card, Input, PageHeader, PaginationBar, Select } from "@/components/ui";
 
 interface Log {
@@ -131,7 +131,7 @@ export default function AuditLogsPage() {
                       <td className="px-2 py-2 font-mono text-xs text-muted-foreground">{l.seq}</td>
                       <td className="px-2 py-2 text-xs tabular-nums">{fmtDateTime(l.created_at)}</td>
                       <td className="px-2 py-2 text-xs">{l.username ?? "—"} <span className="text-muted-foreground">{l.role_code}</span></td>
-                      <td className="px-2 py-2"><Badge tone={l.action.includes("REJECT") || l.action.includes("DELETE") ? "rose" : l.action.includes("APPROVE") ? "emerald" : l.action.includes("SENSITIVE") || l.action === "EXPORT" ? "amber" : "indigo"}>{l.action}</Badge></td>
+                      <td className="px-2 py-2"><Badge tone={l.action.includes("REJECT") || l.action.includes("DELETE") ? "rose" : l.action.includes("APPROVE") ? "emerald" : l.action.includes("SENSITIVE") || l.action === "EXPORT" ? "amber" : "indigo"}>{tr(statusLabel(l.action))}</Badge></td>
                       <td className="px-2 py-2 text-xs">{l.entity_type} <span className="font-mono text-muted-foreground">{l.entity_id?.slice(0, 8)}</span></td>
                       <td className="max-w-xs truncate px-2 py-2 text-xs khmer-safe">{l.reason}</td>
                       <td className="px-2 py-2 font-mono text-xs">{l.client_ip}</td>
