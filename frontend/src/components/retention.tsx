@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { apiFetch } from "@/lib/api";
-import { errorText, fmtDate } from "@/lib/lms";
+import { entityLabel, errorText, fmtDate } from "@/lib/lms";
 import { Button, Input, Modal } from "@/components/ui";
 import { Field } from "@/components/lms-ui";
 import { Alert, Empty, TableHead } from "@/components/servicing";
@@ -35,7 +35,7 @@ export function RetentionModal({ open, onClose, onDone }: { open: boolean; onClo
             {rows.map((r) => (
               <tr key={r.id}>
                 <td className={td}><input type="checkbox" disabled={!!r.blocked} checked={sel.includes(r.id)} onChange={(e) => setSel(e.target.checked ? [...sel, r.id] : sel.filter((x) => x !== r.id))} /></td>
-                <td className={`${td} text-xs khmer-safe`}>{r.title}<div className="text-muted-foreground">{r.entity_type}</div></td>
+                <td className={`${td} text-xs khmer-safe`}>{r.title}<div className="text-muted-foreground">{tr(entityLabel(r.entity_type))}</div></td>
                 <td className={`${td} text-xs khmer-safe`}>{lang === "km" && r.category_km ? r.category_km : r.category}</td>
                 <td className={`${td} text-xs`}>{fmtDate(r.retention_until)}</td>
                 <td className={`${td} text-right text-xs`}>{r.versions}</td>

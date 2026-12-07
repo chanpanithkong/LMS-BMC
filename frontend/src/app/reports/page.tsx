@@ -186,7 +186,7 @@ function ReportsInner() {
                       {res.totals && Object.keys(res.totals).length > 0 && (
                         <tfoot><tr className="border-t-2 border-border bg-muted/40 font-semibold">{res.columns.map((c: any, i: number) => (
                           <td key={c.key} className={`px-3 py-2 ${["money", "pct", "int"].includes(c.type) ? "text-right" : ""}`}>
-                            {res.totals[c.key] !== undefined ? <Cell v={res.totals[c.key]} type={c.type === "link" || c.type === "status" ? "text" : c.type} row={{}} currency={res.parameters.currency ?? "USD"} /> : i === 0 ? tr("Total") : ""}</td>))}</tr></tfoot>
+                            {res.totals[c.key] !== undefined ? <Cell v={res.totals[c.key]} type={["link", "status", "date", "datetime"].includes(c.type) ? "text" : c.type} row={{}} currency={res.parameters.currency ?? "USD"} /> : i === 0 ? tr("Total") : ""}</td>))}</tr></tfoot>
                       )}
                     </table>
                   </div>

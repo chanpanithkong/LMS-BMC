@@ -7,7 +7,7 @@ import Link from "next/link";
 import { Activity, AlertTriangle, Banknote, BarChart3, ClipboardList, Coins, Gavel, Landmark, Percent, TrendingUp, Users } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
 import { apiFetch } from "@/lib/api";
-import { fmtDateTime, fmtMoney, statusLabel } from "@/lib/lms";
+import { fmtDateTime, fmtMoney, statusLabel, entityLabel } from "@/lib/lms";
 import { StatusBadge } from "@/components/lms-ui";
 import { Card, PageHeader, Section, Select, StatCard } from "@/components/ui";
 import { TrendChart } from "@/components/charts";
@@ -127,7 +127,7 @@ export default function DashboardPage() {
         <ul className="divide-y divide-border text-sm">
           {(data?.recent_activity ?? []).map((a, i) => (
             <li key={i} className="flex items-center justify-between py-2">
-              <span><b className="font-medium">{tr(statusLabel(a.action))}</b> · {a.entity_type}</span>
+              <span><b className="font-medium">{tr(statusLabel(a.action))}</b> · {tr(entityLabel(a.entity_type))}</span>
               <span className="text-xs text-muted-foreground">{fmtDateTime(a.created_at)}</span>
             </li>
           ))}

@@ -191,3 +191,11 @@ export function statusLabel(code?: string | null): string {
   if (!code) return "—";
   return STATUS_LABEL[code] ?? LABELS[code] ?? code.charAt(0) + code.slice(1).toLowerCase().replaceAll("_", " ");
 }
+
+/** Audit entity types are model names (PawnVaultCount) or codes (BORROWER): show them as words to translate. */
+export function entityLabel(name?: string | null): string {
+  if (!name) return "—";
+  if (/^[A-Z0-9_]+$/.test(name)) return statusLabel(name);
+  const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
