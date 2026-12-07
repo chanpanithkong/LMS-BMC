@@ -190,7 +190,7 @@ class LoanModification(Base, UUIDMixin, TimestampMixin):
     decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     decision_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     accepted_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
-    acceptance_method: Mapped[Optional[str]] = mapped_column(String(12), nullable=True)
+    acceptance_method: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # WET_SIGNATURE / ELECTRONIC / THUMBPRINT
     accepted_recorded_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
     executed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     executed_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)

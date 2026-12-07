@@ -1,4 +1,4 @@
-"""Demo data: python scripts/seed_demo.py
+"""Demo data: python scripts/seed_demo.py [--from pipeline|approved|active|restructured|closed|writeoff|pawn]
 
 Creates about 30 demo borrowers and walks their loans through every stage, using the real API so schedules, journals,
 audit entries and balances are all consistent:
@@ -31,7 +31,8 @@ API = "/api/v1"
 TODAY = date.today()
 PDF = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
 PASSWORDS = {"owner": "Owner@2026!", "brmgr": "Brmgr@2026!", "loanoff": "Loanoff@2026!", "cranalyst": "Cranalyst@2026!",
-             "credappr": "Credappr@2026!", "cashier": "Cashier@2026!", "acct": "Acct@2026!"}
+             "credappr": "Credappr@2026!", "cashier": "Cashier@2026!", "acct": "Acct@2026!",
+             "cltoff": "Cltoff@2026!"}
 
 PEOPLE = [  # (English name, Khmer name, gender, occupation, province, district, commune)
     ("Sokha Chan", "ចាន់ សុខា", "FEMALE", "Grocery shop owner", "Phnom Penh", "Chamkar Mon", "Tonle Basak"),
@@ -79,6 +80,14 @@ class Demo:
         self.n = 0
         self.summary: list[tuple[str, str, str]] = []
 
+    async def skip_existing(self):
+        """Re-runs and resumed runs use people who are not in the database yet."""
+        from app.core.database import AsyncSessionLocal
+        from app.models.borrowers import Borrower
+        async with AsyncSessionLocal() as db:
+            have = set((await db.execute(select(Borrower.name_en))).scalars().all())
+        self.people = [p for p in self.people if p[0] not in have]
+
     async def h(self, user: str) -> dict:
         if user not in self.tokens:
             from app.core.hardening import reset_rate_limits
@@ -105,6 +114,8 @@ class Demo:
 
     # ------------------------------------------------------------------ origination
     async def borrower(self) -> dict:
+        if not self.people:
+            raise RuntimeError("All demo names are already in the database; add more to PEOPLE")
         en, km, gender, job, prov, dist, comm = self.people.pop(0)
         self.n += 1
         yob = self.rng.randint(1970, 2000)
@@ -118,6 +129,7 @@ class Demo:
             body["confirm_not_duplicate"] = True
             r = await self.c.post(f"{API}/borrowers", json=body, headers=await self.h("loanoff"))
         b = self.ok(r, f"borrower {en}")
+        b["_id_number"] = body["id_number"]
         for cat in ("ID", "INCOME"):
             r = await self.c.post(f"{API}/documents", headers=await self.h("loanoff"), data={"entity_id": b["id"], "category_code": cat},
                                   files={"file": (f"{cat.lower()}.pdf", io.BytesIO(PDF), "application/pdf")})
@@ -258,9 +270,30 @@ async def restore_extra(section: str, old: dict):
         await db.commit()
 
 
-async def run(d: Demo):
+SECTIONS = ("pipeline", "approved", "active", "restructured", "closed", "writeoff", "pawn")
+
+
+async def run(d: Demo, start: str = "pipeline"):
     rng = d.rng
+    want = SECTIONS[SECTIONS.index(start):]
     # ---------------------------------------------------------------- pipeline (no loan yet)
+    if "pipeline" in want:
+        await pipeline(d, rng)
+    if "approved" in want:
+        await approved_stage(d)
+    if "active" in want:
+        await active_stage(d, rng)
+    if "restructured" in want:
+        await restructured_stage(d)
+    if "closed" in want:
+        await closed_stage(d, rng)
+    if "writeoff" in want:
+        await writeoff_stage(d)
+    if "pawn" in want:
+        await pawn_stage(d)
+
+
+async def pipeline(d: Demo, rng):
     print("Pipeline", flush=True)
     for _ in range(2):
         b, a = await d.application(rng.choice([1500, 2000, 2500]), rng.choice([12, 18]))
@@ -288,7 +321,8 @@ async def run(d: Demo):
                  json={"decision": "REJECT", "reason": "Repayment capacity too low after household expenses"})
     d.done(b, "Application: rejected")
 
-    # ---------------------------------------------------------------- approved, not yet active
+
+async def approved_stage(d: Demo):
     print("Approved", flush=True)
     b, a, lid = await d.approved(2500, 12)
     d.done(b, "Loan: approved, offer pending")
@@ -300,7 +334,8 @@ async def run(d: Demo):
     await d.disburse(lid, 3200, TODAY, confirm=False)
     d.done(b, "Loan: disbursement authorised")
 
-    # ---------------------------------------------------------------- active
+
+async def active_stage(d: Demo, rng):
     print("Active", flush=True)
     b, lid = await d.active(2000, 12, TODAY)
     await d.penalty_on(lid)
@@ -318,7 +353,9 @@ async def run(d: Demo):
         await d.pay_installments(lid, TODAY, skip_from=paid + 1)
         await d.penalty_on(lid)
         d.done(b, f"Active: overdue {dpd} days", f"{amount} USD, {paid} installments paid")
-    # restructured after missing payments
+
+async def restructured_stage(d: Demo):
+    print("Restructured", flush=True)
     due = TODAY - timedelta(days=50)
     vd = due_for(4, due)
     b, lid = await d.active(2600, 12, vd)
@@ -330,7 +367,8 @@ async def run(d: Demo):
     await d.post("loanoff", f"/modifications/{m['id']}/accept", "accept restructure", json={"accepted_on": TODAY.isoformat(), "method": "WET_SIGNATURE"})
     d.done(b, "Active: rescheduled", "3 paid, then rescheduled over 12 months")
 
-    # ---------------------------------------------------------------- closed
+
+async def closed_stage(d: Demo, rng):
     print("Closed", flush=True)
     for amount in (1200, 1800):
         vd = TODAY - timedelta(days=200 + rng.randint(0, 40))
@@ -347,6 +385,9 @@ async def run(d: Demo):
         raise RuntimeError(r.text)
     await d.post("cashier", f"/settlement-quotes/{sq['id']}/settle", "settle", ik=True, json={"method": "CASH"})
     d.done(b, "Closed: settled early", "4 installments paid, then paid off")
+
+
+async def writeoff_stage(d: Demo):
     due = TODAY - timedelta(days=150)
     vd = due_for(2, due)
     b, lid = await d.active(1500, 12, vd)
@@ -355,6 +396,150 @@ async def run(d: Demo):
                       json={"reason": "Borrower moved abroad; no assets; collection attempts failed"})
     await d.post("owner", f"/write-offs/{wo['id']}/approve", "approve write-off", ik=True, json={"comment": "Approved per policy"})
     d.done(b, "Closed: written off", "150 days overdue")
+
+
+PAWN_PEOPLE = [
+    ("Sokunthea Ham", "ហាម សុគន្ធា", "FEMALE", "Jewellery reseller", "Phnom Penh", "Daun Penh", "Phsar Kandal"),
+    ("Chanthy Yorn", "យ៉ន ចន្ធី", "FEMALE", "Street food seller", "Phnom Penh", "Meanchey", "Chak Angrae Leu"),
+    ("Sopheak Em", "អឹម សុភ័ក្រ", "MALE", "Moto-taxi driver", "Phnom Penh", "Sen Sok", "Khmuonh"),
+    ("Sreymao Touch", "ទូច ស្រីម៉ៅ", "FEMALE", "Garment worker", "Kandal", "Ta Khmau", "Kampong Samnanh"),
+    ("Dalin Ngin", "ងិន ដាលីន", "FEMALE", "Hair dresser", "Phnom Penh", "Toul Kork", "Boeung Salang"),
+    ("Panha Sim", "ស៊ឹម បញ្ញា", "MALE", "University student", "Phnom Penh", "Chamkar Mon", "Toul Svay Prey"),
+    ("Chamroeun Nob", "ណុប ចំរើន", "MALE", "Builder", "Kandal", "Kien Svay", "Banteay Daek"),
+    ("Kunthea Sorn", "សន គន្ធា", "FEMALE", "Shopkeeper", "Phnom Penh", "Por Sen Chey", "Kakab"),
+    ("Mony Pheap", "ភាព មុនី", "MALE", "Security guard", "Phnom Penh", "Dangkao", "Cheung Aek"),
+    ("Sreyleak Chum", "ជុំ ស្រីលក្ខណ៍", "FEMALE", "Cleaner", "Phnom Penh", "Chbar Ampov", "Prek Pra"),
+    ("Rotha Kong", "គង់ រដ្ឋា", "MALE", "Mini-mart owner", "Phnom Penh", "Daun Penh", "Srah Chak"),
+    ("Theary Hok", "ហុក ធារី", "FEMALE", "Seamstress", "Phnom Penh", "Toul Kork", "Phsar Daeum Kor"),
+    ("Vichea Sem", "សែម វិជ្ជា", "MALE", "Fisherman", "Kandal", "Ta Khmau", "Svay Rolum"),
+    ("Sreyroth Pen", "ប៉ែន ស្រីរ័ត្ន", "FEMALE", "Fruit seller", "Phnom Penh", "Meanchey", "Stueng Mean Chey"),
+]
+ITEMS = {  # (category, description, serial, weight, purity, condition, value)
+    "necklace": ("JEWELLERY", "Gold necklace with pendant", None, "12.5", "18K", "Good, clasp slightly worn", "420.00"),
+    "bracelet": ("JEWELLERY", "Pair of gold bracelets", None, "18.0", "24K", "Very good", "1100.00"),
+    "ring": ("JEWELLERY", "Gold ring with small stone", None, "4.2", "18K", "Good", "150.00"),
+    "earrings": ("JEWELLERY", "Gold earrings", None, "3.1", "18K", "Good", "110.00"),
+    "moto": ("MOTORCYCLE", "Honda Dream 125 motorbike, 2019, with card", "HD125-19-55821", None, None, "Runs well, scratches on body", "900.00"),
+    "iphone": ("ELECTRONICS", "iPhone 14, 128 GB, black, with charger", "IMEI 35392811047721", None, None, "Screen perfect, battery 89 %", "430.00"),
+    "laptop": ("ELECTRONICS", "Dell Inspiron 15 laptop with bag", "DL-5JQ8K73", None, None, "Works, small dent on lid", "380.00"),
+    "tv": ("ELECTRONICS", "Samsung 55-inch smart TV", "SS55-0021984", None, None, "Like new, in box", "350.00"),
+    "fake": ("JEWELLERY", "Yellow-metal chain said to be gold", None, "9.0", "unknown", "Plating worn through at clasp", "300.00"),
+}
+
+
+async def pawn_stage(d: Demo):
+    """Pawn tickets at every step: inspection, valuation, active, extended, matured, notice, redeemed, sold, vault count."""
+    print("Pawn", flush=True)
+    from app.core.database import AsyncSessionLocal
+    from app.models.borrowers import Borrower
+    from app.models.pawn import PawnTicket
+    async with AsyncSessionLocal() as db:
+        have = set((await db.execute(select(Borrower.name_en))).scalars().all())
+    people = [p for p in PAWN_PEOPLE if p[0] not in have]
+    r = await d.c.put(f"{API}/feature-modules", json={"features": {"pawn": True}}, headers=await d.h("owner"))
+    d.ok(r, "switch on pawn")
+    r = await d.c.post(f"{API}/cashier-sessions", json={"currency": "USD", "opening_float": "20000"}, headers=await d.h("cashier"))
+    if r.status_code not in (201, 409):
+        raise RuntimeError(r.text)
+    staff = await d.get("cashier", "/pawn/staff", "pawn staff")
+    brmgr_id = next(x["id"] for x in staff if x["username"] == "brmgr")
+    cltoff_id = next(x["id"] for x in staff if x["username"] == "cltoff")
+
+    async def pledger():
+        d.people = [people.pop(0)]
+        b = await d.borrower()
+        return b
+
+    async def inspect(b, keys, value=True):
+        items = [{"category": ITEMS[k][0], "description": ITEMS[k][1], "serial": ITEMS[k][2], "weight_g": ITEMS[k][3], "purity": ITEMS[k][4],
+                  "condition": ITEMS[k][5], "proposed_value": ITEMS[k][6]} for k in keys]
+        insp = await d.post("cltoff", "/pawn/inspections", "inspection", json={"borrower_id": b["id"], "items": items})
+        if value:
+            vals = {it["asset_id"]: str((Decimal(ITEMS[k][6]) * Decimal("0.95")).quantize(Decimal("1"))) for it, k in zip(insp["items"], keys)}
+            insp = await d.post("brmgr", f"/pawn/inspections/{insp['id']}/valuation", "valuation", json={"values": vals})
+        return insp
+
+    async def ticket(insp, pct="0.65", auth=None):
+        amount = (Decimal(insp["approved_total"]) * Decimal(pct)).quantize(Decimal("1"))
+        body = {"inspection_id": insp["id"], "amount": f"{amount}.00", "term_months": 1, "seal_no": f"PP1-{uuid.uuid4().hex[:6].upper()}",
+                "vault_location": d.rng.choice(["Vault A / shelf 1", "Vault A / shelf 2", "Vault B / drawer 3", "Vehicle bay 1"]),
+                "second_custodian_id": brmgr_id, "method": "CASH"}
+        if auth:
+            body["authorised_persons"] = [auth]
+        return await d.post("cashier", "/pawn/tickets", "pawn ticket", ik=True, json=body)
+
+    async def backdate(t, issued_days_ago: int, matured_days_ago: int | None = None):
+        """Show an older ticket: the dates on the ticket move back (the loan and its journals keep today's date)."""
+        async with AsyncSessionLocal() as db:
+            tk = (await db.execute(select(PawnTicket).where(PawnTicket.id == uuid.UUID(t["id"])))).scalar_one()
+            tk.issue_date = TODAY - timedelta(days=issued_days_ago)
+            if matured_days_ago is not None:
+                tk.maturity_date = TODAY - timedelta(days=matured_days_ago)
+            await db.commit()
+
+    b = await pledger()
+    await inspect(b, ["bracelet"], value=False)
+    d.done(b, "Pawn: waiting for valuation", "gold bracelets")
+    b = await pledger()
+    await inspect(b, ["tv"])
+    d.done(b, "Pawn: valued, no ticket yet", "smart TV")
+    b = await pledger()
+    insp = await inspect(b, ["fake"], value=False)
+    await d.post("brmgr", f"/pawn/inspections/{insp['id']}/reject", "reject inspection", json={"reason": "Acid test: plated, not gold"})
+    d.done(b, "Pawn: inspection rejected", "plated chain")
+    for keys, what in ((["necklace"], "gold necklace"), (["moto"], "Honda Dream motorbike"), (["iphone"], "iPhone 14"),
+                       (["ring", "earrings"], "gold ring and earrings")):
+        b = await pledger()
+        t = await ticket(await inspect(b, keys), auth={"name": "Spouse", "relationship": "Spouse", "id_number": f"AP{d.rng.randint(10**6, 10**7)}"}
+                         if what == "Honda Dream motorbike" else None)
+        await backdate(t, d.rng.randint(3, 20))
+        d.done(b, "Pawn: active ticket", f"{t['number']} {what}, {t['principal']} USD")
+    b = await pledger()
+    t = await ticket(await inspect(b, ["laptop"]))
+    q = await d.get("cashier", f"/pawn/tickets/{t['id']}/extension-quote", "extension quote", params={"months": 1})
+    await d.post("cashier", f"/pawn/tickets/{t['id']}/extend", "extend", ik=True, json={"months": 1, "method": "CASH", "expected_total": q["total"]})
+    d.done(b, "Pawn: extended 1 month", f"{t['number']} laptop")
+    b = await pledger()
+    t = await ticket(await inspect(b, ["earrings"]))
+    await backdate(t, 40, 10)
+    d.done(b, "Pawn: matured, in grace period", f"{t['number']} matured 10 days ago")
+    for who in ("pledger", "authorised"):
+        b = await pledger()
+        auth = {"name": "Sister", "relationship": "Sister", "id_number": f"AP{d.rng.randint(10**6, 10**7)}"}
+        t = await ticket(await inspect(b, ["ring"]), auth=auth)
+        q = await d.get("cashier", f"/pawn/tickets/{t['id']}/redemption-quote", "redemption quote")
+        name, idn = (b["name_en"], b["_id_number"]) if who == "pledger" else (auth["name"], auth["id_number"])
+        await d.post("cashier", f"/pawn/tickets/{t['id']}/redeem", "redeem", ik=True, json={
+            "redeemer_name": name, "redeemer_id_number": idn, "acknowledged": True, "second_custodian_id": brmgr_id,
+            "payment": {"amount": q["total"], "method": "CASH"}})
+        d.done(b, "Pawn: redeemed", f"{t['number']} collected by the {'customer' if who == 'pledger' else 'authorised sister'}")
+    b = await pledger()
+    t = await ticket(await inspect(b, ["necklace"]))
+    await backdate(t, 75, 45)
+    await d.post("brmgr", f"/pawn/tickets/{t['id']}/notice", "notice", json={"channel": "LETTER"})
+    d.done(b, "Pawn: unredeemed, notice sent", f"{t['number']} matured 45 days ago")
+    b = await pledger()
+    t = await ticket(await inspect(b, ["bracelet"]))
+    await backdate(t, 110, 80)
+    await d.post("brmgr", f"/pawn/tickets/{t['id']}/notice", "notice", json={"channel": "LETTER"})
+    old = await set_extra("pawn", {"legal_process_verified": True})
+    try:
+        async with AsyncSessionLocal() as db:
+            tk = (await db.execute(select(PawnTicket).where(PawnTicket.id == uuid.UUID(t["id"])))).scalar_one()
+            tk.holding_until = TODAY - timedelta(days=1)
+            await db.commit()
+        dsp = await d.post("cltoff", f"/pawn/tickets/{t['id']}/dispose", "disposal", json={"reason": "Not redeemed after notice and holding period"})
+        await d.post("brmgr", f"/pawn/disposals/{dsp['id']}/approve", "approve disposal", json={})
+        sold = await d.post("cashier", f"/pawn/disposals/{dsp['id']}/sale", "sale", ik=True, json={
+            "sale_amount": "1050.00", "buyer": "Heng Ly Gold Shop", "method": "CASH", "second_custodian_id": brmgr_id})
+    finally:
+        await restore_extra("pawn", old)
+    d.done(b, "Pawn: sold after default", f"{t['number']} sold for 1050.00, surplus {sold.get('surplus')}")
+    tickets = await d.get("brmgr", "/pawn/tickets", "tickets", params={"page_size": 200})
+    from app.api.v1.pawn import OPEN_TICKET
+    seals = [x["seal_no"] for x in tickets if x["status"] in OPEN_TICKET]
+    vc = await d.post("brmgr", "/pawn/vault-counts", "vault count", json={"seals_counted": seals, "second_counter_id": cltoff_id})
+    print(f"  Vault count: {vc['status']} ({len(seals)} seals)", flush=True)
 
 
 async def main() -> int:
@@ -366,8 +551,9 @@ async def main() -> int:
     old = await set_extra("repayments", {"backdate_days": 1000})
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://demo") as c:
-            d = Demo(c, random.Random(2026))
-            await run(d)
+            d = Demo(c, random.Random())  # fresh numbers each run (phone and ID numbers must not repeat)
+            await d.skip_existing()
+            await run(d, sys.argv[sys.argv.index("--from") + 1] if "--from" in sys.argv else "pipeline")
     finally:
         await restore_extra("repayments", old)
     print(f"\nDone: {len(d.summary)} borrowers created.")
