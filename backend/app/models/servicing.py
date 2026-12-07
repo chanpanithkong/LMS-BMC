@@ -21,7 +21,10 @@ CONTACT_PERSONS = ("BORROWER", "CO_BORROWER", "GUARANTOR", "REFERENCE", "OTHER")
 THIRD_PARTIES = ("REFERENCE", "OTHER")  # FR-COLL-009: debt is not disclosed to them without recorded consent
 CONTACT_OUTCOMES = ("REACHED", "NO_ANSWER", "PROMISE", "REFUSED", "WRONG_NUMBER", "PAID", "OTHER")
 MODIFICATION_TYPES = ("RESCHEDULE", "EXTENSION", "RATE_AMENDMENT", "RESTRUCTURE", "REFINANCE")
-EXECUTABLE_TYPES = ("RESCHEDULE", "EXTENSION", "RATE_AMENDMENT")  # restructuring with capitalisation / refinancing: phase 7
+EXECUTABLE_TYPES = ("RESCHEDULE", "EXTENSION", "RATE_AMENDMENT", "RESTRUCTURE")  # refinancing is a new loan (phase 9)
+# System schedule versions recorded as executed modifications (phase 9): contractual index resets and later tranches.
+# They are not restructurings for classification.
+SYSTEM_MOD_TYPES = ("RATE_RESET", "TRANCHE")
 MODIFICATION_TRANSITIONS = {
     "PENDING_APPROVAL": ["APPROVED", "REJECTED", "CANCELLED"],
     "APPROVED": ["ACCEPTED", "CANCELLED"],

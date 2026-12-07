@@ -59,7 +59,7 @@ Loans, Collateral & Guarantors, Disbursements, Repayments, Cashier Sessions, Col
 Document Templates, Communications, Loan Products, Loan Calculator, Users & Roles, Organisation, Audit Log,
 Notifications, Settings, Go-live, Pawn, Write-offs, Payment gateway, Borrower portal (staff), Provisioning, Bank
 reconciliation, Approval limits and the borrower-facing
-`/portal`. Backend tests: `pytest -q` (127 passing, including SRS schedule examples E1–E14 and the
+`/portal`. Backend tests: `pytest -q` (131 passing, including SRS schedule examples E1–E14 and the
 acceptance tests AT-APP, AT-CRA, AT-AGR, AT-CLT, AT-DISB, AT-PAY, AT-LOAN, AT-ACC, AT-COLL, AT-PEN, AT-CLS,
 AT-RST, AT-RPT, AT-DSH, AT-NTF and AT-PWN).
 
@@ -130,4 +130,11 @@ Phase 8 notes:
 - Approval limits (`/approval-limits`, Owner): per-action limits and time-bound delegation.
 - Product versions: Payment in advance (hold until due, or prepay principal).
 - Existing databases: run Alembic `0005_phase8` (or start the API once).
+Phase 9 notes:
+- Rate indexes (`/rate-indexes`, Accountant proposes, Owner approves): loans on VARIABLE product versions naming the
+  index are repriced to index + margin on the same due dates.
+- Product versions: "Disburse in tranches" and maximum tranches; later tranches re-amortise until the first repayment.
+- Refinancing and capitalisation are off by default (Organisation -> Feature modules). With refinancing on, a new
+  application can name an active loan of the same borrower; its disbursement pays that loan off.
+- Existing databases: run Alembic `0006_phase9` (or start the API once).
 <!-- __SEED_ACCOUNTS__ -->

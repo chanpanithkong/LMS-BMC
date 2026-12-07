@@ -452,6 +452,7 @@ CHART_OF_ACCOUNTS = [
     ("2000", "Accounts payable", "គណនីត្រូវបង់", "LIABILITY"),
     ("2100", "Unapplied borrower payments", "ប្រាក់អ្នកខ្ចីមិនទាន់កាត់កង", "LIABILITY"),
     ("2110", "Deferred fee income", "ចំណូលកម្រៃពន្យារ", "LIABILITY"),
+    ("2190", "Refinancing clearing", "គណនីជម្រះការរៀបចំហិរញ្ញប្បទានឡើងវិញ", "LIABILITY"),
     ("3000", "Owner's equity", "មូលធនម្ចាស់", "EQUITY"),
     ("4000", "Interest income", "ចំណូលការប្រាក់", "REVENUE"),
     ("4100", "Fee income", "ចំណូលកម្រៃ", "REVENUE"),
@@ -476,6 +477,8 @@ PHASE7_MAPPINGS = {"LOAN_LOSS_ALLOWANCE": "1190", "WRITE_OFF_EXPENSE": "5100", "
 # Phase 8: recognition (FR-ACC-006, FR-PEN-009) and provisioning (FR-ACC-008, §12.2 row 15)
 PHASE8_MAPPINGS = {"INTEREST_SUSPENSE": "1115", "FEE_SUSPENSE": "1125", "PENALTY_SUSPENSE": "1126",
                    "DEFERRED_FEE_INCOME": "2110", "IMPAIRMENT_EXPENSE": "5000"}
+# Phase 9: refinancing (FR-RST-009) - the new loan's disbursement credits the clearing account, the old loan's payoff debits it
+PHASE9_MAPPINGS = {"REFINANCE": "2190"}
 
 
 async def seed_accounting(db: AsyncSession) -> None:
@@ -491,7 +494,7 @@ async def seed_accounting(db: AsyncSession) -> None:
     # §20.7: opening balances are posted against the migration suspense account, which must net to zero
     if not (await db.execute(select(AccountMapping).where(AccountMapping.key == "MIGRATION_SUSPENSE"))).scalars().first():
         db.add(AccountMapping(key="MIGRATION_SUSPENSE", account_code="2900"))
-    for key, code in {**PHASE7_MAPPINGS, **PHASE8_MAPPINGS}.items():
+    for key, code in {**PHASE7_MAPPINGS, **PHASE8_MAPPINGS, **PHASE9_MAPPINGS}.items():
         if not (await db.execute(select(AccountMapping).where(AccountMapping.key == key))).scalars().first():
             db.add(AccountMapping(key=key, account_code=code))
     await db.flush()

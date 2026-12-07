@@ -73,6 +73,8 @@ class LoanApplication(Base, UUIDMixin, TimestampMixin):
     grace_periods: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     purpose: Mapped[str] = mapped_column(Text, nullable=False)
     expected_disbursement_date: Mapped[date] = mapped_column(Date, nullable=False)
+    # Phase 9 (FR-RST-009): this loan's disbursement pays off the named loan of the same borrower.
+    refinances_loan_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
     first_due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
 
     # FR-APP-002 (in application currency, monthly)

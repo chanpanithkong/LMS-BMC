@@ -63,6 +63,9 @@ class Disbursement(Base, UUIDMixin, TimestampMixin):
     reversed_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
     reversed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     journal_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    # Phase 9 refinancing (FR-RST-009): part of the gross amount settles the old loan instead of being paid out.
+    refinance_loan_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    payoff_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), default=ZERO, server_default="0", nullable=False)
 
 
 class LoanInstallment(Base, UUIDMixin, TimestampMixin):

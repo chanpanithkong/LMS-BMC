@@ -191,7 +191,7 @@ export default function ApplicationDetailPage() {
               ["Repayment method", tr(LABELS[a.amortisation] ?? a.amortisation)], ["Day count", a.day_count],
               ["Expected disbursement date", fmtDate(a.expected_disbursement_date)], ["First due date", fmtDate(a.first_due_date)],
               ["Product version", `v${a.product_version.version_no}`], ["Approval level", a.required_role ?? "—"],
-              ["Purpose", a.purpose], ["Created by", a.created_by],
+              ["Purpose", a.purpose], ...(a.refinances ? [["Refinances", `${a.refinances.account_no} · ${tr(statusLabel(a.refinances.status))}`] as [string, string]] : []), ["Created by", a.created_by],
             ]} />
             {(a.approved_amount && a.status === "APPROVED") && (
               <div className="mt-4 rounded-lg border border-success/40 bg-success-soft p-3 text-sm khmer-safe">

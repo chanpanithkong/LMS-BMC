@@ -83,6 +83,8 @@ class LoanProductVersion(Base, UUIDMixin, TimestampMixin):
     early_repayment: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
     rescheduling: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
     delinquency: Mapped[dict[str, Any]] = mapped_column(JSONType, default=dict, nullable=False)
+    # Phase 9 (FR-DISB-008): {"tranches_allowed": bool, "max_tranches": int}
+    disbursement: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONType, nullable=True)
 
     submitted_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
     submitted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

@@ -41,6 +41,8 @@ async def _run_one(db: AsyncSession, request: Request, user, d: date) -> EodRun:
         penalties: dict[str, Decimal] = defaultdict(Decimal)
         billed = applied = closed = suspension_changes = 0
         executed = await _execute_modifications(db, user, d)  # WF-11: accepted modifications on their effective date
+        from app.services import repricing
+        repriced = await repricing.apply_due(db, user.id, d)  # FR-CALC-013: approved index values on their effective date
         loans = (await db.execute(select(Loan).where(Loan.status == "ACTIVE").order_by(Loan.account_no))).scalars().all()
         for loan in loans:
             async with svc.loan_lock(loan.id):
@@ -75,7 +77,7 @@ async def _run_one(db: AsyncSession, request: Request, user, d: date) -> EodRun:
         run.status, run.loans_processed, run.completed_at = "COMPLETED", len(loans), datetime.now(timezone.utc)
         run.summary = {"accrued": {k: str(v) for k, v in accrued.items()}, "installments_billed": billed,
                        "penalties": {k: str(v) for k, v in penalties.items()}, "loans_closed": closed,
-                       "modifications_executed": executed, "promises": promises, "follow_ups": follow_ups, "messages": messages,
+                       "modifications_executed": executed, "rate_resets": repriced, "promises": promises, "follow_ups": follow_ups, "messages": messages,
                        "unapplied_applications": applied, "suspension_changes": suspension_changes,
                        "deferred_fees_recognised": fees_recognised, "applications_expired": expired, "reconciliation": recon}
         await record_audit_log(db, user_id=user.id, role_code=user.role_code, client_ip=get_client_ip(request), endpoint=str(request.url.path),

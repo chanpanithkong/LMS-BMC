@@ -27,6 +27,9 @@ FEATURE_MODULES: Dict[str, tuple[str, str]] = {
     "pawn": ("Pawn-backed loans", "ប្រាក់កម្ចីបញ្ចាំ"),
     "accounting": ("Built-in accounting", "គណនេយ្យក្នុងប្រព័ន្ធ"),
     "credit_bureau": ("Credit bureau", "ការិយាល័យឥណទាន"),
+    # Phase 9: off until the legal review confirms them (V-01, V-09)
+    "capitalisation": ("Capitalisation of overdue interest in restructuring", "ការបូកការប្រាក់ហួសកាលកំណត់ចូលប្រាក់ដើម"),
+    "refinancing": ("Refinancing (new loan pays off an existing loan)", "ការរៀបចំហិរញ្ញប្បទានឡើងវិញ"),
 }
 
 

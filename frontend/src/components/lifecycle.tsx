@@ -493,7 +493,7 @@ export function LoanSettlementPanel({ loan, onChanged }: { loan: any; onChanged:
 }
 
 // ============================================================================ modifications and schedule versions
-const MOD_TYPES = ["RESCHEDULE", "EXTENSION", "RATE_AMENDMENT", "RESTRUCTURE", "REFINANCE"];
+const MOD_TYPES = ["RESCHEDULE", "EXTENSION", "RATE_AMENDMENT", "RESTRUCTURE"];
 
 function Comparison({ m, cur }: { m: any; cur: string }) {
   const { tr } = useAuth();
@@ -636,8 +636,10 @@ export function LoanModificationsPanel({ loan, onChanged }: { loan: any; onChang
               <Field label="New rate (blank keeps current)"><Input type="number" step="0.0001" value={req.new_rate} onChange={(e) => setReq({ ...req, new_rate: e.target.value })} /></Field>
               <Field label="Grace periods"><Input type="number" min={0} max={12} value={req.grace_periods} onChange={(e) => setReq({ ...req, grace_periods: Number(e.target.value) })} /></Field>
               <Field label="Overdue amounts"><Select value={req.overdue_treatment} onChange={(e) => setReq({ ...req, overdue_treatment: e.target.value })}>
-                <option value="SPREAD">{tr("Spread over the new schedule")}</option><option value="KEEP_DUE">{tr("Keep due now")}</option><option value="CAPITALISE">{tr("Capitalise (needs verified rule)")}</option></Select></Field>
+                <option value="SPREAD">{tr("Spread over the new schedule")}</option><option value="KEEP_DUE">{tr("Keep due now")}</option><option value="CAPITALISE">{tr("Capitalise (restructure only)")}</option></Select></Field>
             </div>
+            {req.overdue_treatment === "CAPITALISE" && <p className="text-[11px] text-warning khmer-safe">{tr("Overdue interest is added to principal. Allowed only in a restructuring, and only after the Owner switches on capitalisation in Organisation -> Feature modules.")}</p>}
+            <p className="text-[11px] text-muted-foreground khmer-safe">{tr("To refinance, create a new loan application that names this loan; its disbursement pays this loan off.")}</p>
             <Field label="Reason" required><Input value={req.reason} onChange={(e) => setReq({ ...req, reason: e.target.value })} /></Field>
             <p className="text-[11px] text-muted-foreground khmer-safe">{tr("Rescheduling does not cure arrears by itself; DPD history and the original schedule are kept.")}</p>
             {req.err && <div className="rounded-lg bg-danger-soft p-2 text-xs text-danger">{req.err}</div>}

@@ -23,7 +23,7 @@ interface ProductOpt {
 
 const EMPTY = {
   borrower_id: "", product_id: "", amount: "", currency: "USD", term: "", frequency: "", amortisation: "", rate: "", purpose: "",
-  expected_disbursement_date: "", monthly_income: "", monthly_expenses: "", existing_installments: "",
+  expected_disbursement_date: "", monthly_income: "", monthly_expenses: "", existing_installments: "", refinances_loan_id: "",
 };
 
 function ApplicationsInner() {
@@ -48,6 +48,8 @@ function ApplicationsInner() {
   const [borrowers, setBorrowers] = useState<BorrowerOpt[]>([]);
   const [picked, setPicked] = useState<BorrowerOpt | null>(null);
   const [products, setProducts] = useState<ProductOpt[]>([]);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [activeLoans, setActiveLoans] = useState<any[]>([]);
 
   const load = useCallback(async () => {
     const sp = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
@@ -63,6 +65,11 @@ function ApplicationsInner() {
     const t = setTimeout(() => load().then(() => setErr("")).catch((e) => setErr(errorText(e))), 250);
     return () => clearTimeout(t);
   }, [load]);
+  useEffect(() => {
+    if (!picked?.id) { setActiveLoans([]); return; }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    apiFetchPage<any>(`/loans?borrower_id=${picked.id}&status=ACTIVE&page_size=50`).then((r) => setActiveLoans(r.data)).catch(() => setActiveLoans([]));
+  }, [picked?.id]);
   useEffect(() => { apiFetch<Record<string, number>>("/loan-applications/stats").then(setStats).catch(() => setStats({})); }, []);
 
   useEffect(() => {
@@ -111,6 +118,7 @@ function ApplicationsInner() {
           frequency: blank(form.frequency), amortisation: blank(form.amortisation), rate: blank(form.rate), purpose: form.purpose,
           expected_disbursement_date: blank(form.expected_disbursement_date), monthly_income: blank(form.monthly_income),
           monthly_expenses: blank(form.monthly_expenses), existing_installments: blank(form.existing_installments),
+          refinances_loan_id: blank(form.refinances_loan_id),
         }),
       });
       close();
@@ -283,6 +291,14 @@ function ApplicationsInner() {
                 </Field>
                 <Field label="Expected disbursement date"><Input type="date" value={form.expected_disbursement_date} onChange={(e) => set("expected_disbursement_date", e.target.value)} /></Field>
                 <Field label="Purpose" required className="md:col-span-2"><Input value={form.purpose} onChange={(e) => set("purpose", e.target.value)} /></Field>
+                {activeLoans.length > 0 && (
+                  <Field label="Refinances loan" className="md:col-span-2" hint="Optional. The new loan pays this loan off at disbursement (needs refinancing switched on).">
+                    <Select value={form.refinances_loan_id} onChange={(e) => set("refinances_loan_id", e.target.value)}>
+                      <option value="">{tr("None")}</option>
+                      {activeLoans.filter((l) => l.currency === form.currency).map((l) => <option key={l.id} value={l.id}>{l.account_no} · {l.currency} {l.principal}</option>)}
+                    </Select>
+                  </Field>
+                )}
                 {v.required_documents && v.required_documents.length > 0 && (
                   <p className="md:col-span-2 text-xs text-muted-foreground khmer-safe">{tr("Required documents")}: {v.required_documents.join(", ")}</p>
                 )}

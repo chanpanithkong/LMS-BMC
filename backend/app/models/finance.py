@@ -148,3 +148,41 @@ class ApprovalDelegation(Base, UUIDMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(String(10), default="ACTIVE", nullable=False, index=True)  # ACTIVE / REVOKED
     revoked_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
     revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ----------------------------------------------------------------------------- variable rates (phase 9, FR-CALC-013)
+RATE_VALUE_TRANSITIONS = {"PENDING_APPROVAL": ["APPROVED", "REJECTED"], "APPROVED": ["APPLIED"], "REJECTED": [], "APPLIED": []}
+
+
+class RateIndex(Base, UUIDMixin, TimestampMixin):
+    """A reference rate named by variable-rate product versions (product.rate_index = code)."""
+
+    __tablename__ = "rate_indexes"
+
+    code: Mapped[str] = mapped_column(String(40), unique=True, nullable=False, index=True)
+    name_en: Mapped[str] = mapped_column(String(160), nullable=False)
+    name_km: Mapped[Optional[str]] = mapped_column(String(160), nullable=True)
+    currency: Mapped[Optional[str]] = mapped_column(String(3), nullable=True)  # None = any currency
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    values: Mapped[list["RateIndexValue"]] = relationship(back_populates="index", cascade="all, delete-orphan",
+                                                          order_by="RateIndexValue.effective_from.desc()")
+
+
+class RateIndexValue(Base, UUIDMixin, TimestampMixin):
+    """An index value from an effective date. Maker-checker; once approved it reprices the variable-rate loans on that index
+    from its effective date (new schedule version for the remaining installments)."""
+
+    __tablename__ = "rate_index_values"
+    __table_args__ = (UniqueConstraint("index_id", "effective_from", name="uq_rate_index_value_date"),)
+
+    index_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("rate_indexes.id", ondelete="CASCADE"), nullable=False, index=True)
+    effective_from: Mapped[date] = mapped_column(Date, nullable=False)
+    value_pct: Mapped[Decimal] = mapped_column(Numeric(9, 4), nullable=False)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(18), default="PENDING_APPROVAL", nullable=False, index=True)
+    decided_by: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    decision_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    applied_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    applied_summary: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONType, nullable=True)
+    index: Mapped[RateIndex] = relationship(back_populates="values")

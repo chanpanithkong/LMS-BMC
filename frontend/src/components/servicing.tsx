@@ -95,7 +95,9 @@ export function DisbursementDetail({ d }: { d: any }) {
   return (
     <div className="space-y-3 text-sm">
       <KV rows={[
-        ["Gross amount", fmtMoney(d.amount, cur)], ["Fees deducted", fmtMoney(d.fee_total, cur)], ["Net paid out", <b key="n">{fmtMoney(d.net_amount, cur)}</b>],
+        ["Gross amount", fmtMoney(d.amount, cur)], ["Fees deducted", fmtMoney(d.fee_total, cur)],
+        ...(Number(d.payoff_amount) > 0 ? [["Refinanced loan payoff", fmtMoney(d.payoff_amount, cur)] as [string, React.ReactNode]] : []),
+        ["Net paid out", <b key="n">{fmtMoney(d.net_amount, cur)}</b>],
         ["Method", tr(statusLabel(d.method))], ["Value date", fmtDate(d.value_date)], ["Recipient", [d.recipient_name, d.recipient_bank, d.recipient_account].filter(Boolean).join(" · ") || "—"],
         ["Requested by", `${d.requested_by ?? "—"} · ${fmtDateTime(d.requested_at)}`], ["Authorised by", d.authorised_by ? `${d.authorised_by} · ${fmtDateTime(d.authorised_at)}` : "—"],
         ["Transfer reference", d.external_reference || "—"], ["Confirmed by", d.confirmed_by ? `${d.confirmed_by} · ${fmtDateTime(d.confirmed_at)}` : "—"],
@@ -165,7 +167,9 @@ export function LoanDisbursementPanel({ loan, onChanged }: { loan: any; onChange
             </ul>
             <KV single rows={[["Contractual principal", fmtMoney(chk.contractual_principal, cur)], ["Disbursed", fmtMoney(chk.disbursed, cur)],
               ["In progress", fmtMoney(chk.pending, cur)], ["Remaining", <b key="r">{fmtMoney(chk.remaining, cur)}</b>],
-              ["Approval date", fmtDate(chk.approval_date)], ["Planned disbursement date", fmtDate(chk.proposed_date)]]} />
+              ["Approval date", fmtDate(chk.approval_date)], ["Planned disbursement date", fmtDate(chk.proposed_date)],
+              ...(chk.tranches_supported ? [["Tranches", `${chk.tranches_confirmed} / ${chk.max_tranches}`] as [string, React.ReactNode]] : []),
+              ...(chk.refinances ? [["Refinances", `${chk.refinances.account_no} · ${tr(statusLabel(chk.refinances.status))}`] as [string, React.ReactNode]] : [])]} />
           </div>
         </Section>
       )}
@@ -201,7 +205,7 @@ export function LoanDisbursementPanel({ loan, onChanged }: { loan: any; onChange
         {form && (
           <div className="space-y-3">
             <div className="grid gap-3 md:grid-cols-3">
-              <Field label="Amount" required hint="Full contractual principal"><Input type="number" step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
+              <Field label="Amount" required hint={chk?.tranches_supported && !chk?.refinances ? "Up to the remaining commitment; tranches allowed before the first repayment" : "Full contractual principal"}><Input type="number" step="0.01" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} /></Field>
               <Field label="Method" required><Select value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })}>
                 <option value="CASH">{tr("Cash")}</option><option value="BANK_TRANSFER">{tr("Bank transfer")}</option></Select></Field>
               <Field label="Value date" required><Input type="date" value={form.value_date} max={todayIso()} onChange={(e) => setForm({ ...form, value_date: e.target.value })} /></Field>
@@ -220,6 +224,7 @@ export function LoanDisbursementPanel({ loan, onChanged }: { loan: any; onChange
                   <span className="font-mono">{fmtMoney(Number(form.amount || 0) - chk.fees.reduce((s: number, f: any) => s + Number(f.amount), 0), cur)}</span></div>
               </div>
             )}
+            {chk?.refinances && <p className="rounded-lg bg-warning-soft p-2 text-xs khmer-safe">{tr("This loan refinances")} <b>{chk.refinances.account_no}</b>. {tr("Its early-settlement amount on the value date is deducted from the proceeds and the old loan is closed when the cashier confirms. The value date must be today.")}</p>}
             <p className="text-[11px] text-muted-foreground khmer-safe">{tr("A different person must authorise the request. If the value date differs from the planned date, the schedule is re-anchored.")}</p>
             {form.err && <div className="rounded-lg bg-danger-soft p-2 text-xs text-danger">{form.err}</div>}
             <div className="flex justify-end gap-2">

@@ -557,17 +557,28 @@ async def _policy(db, loan: Loan, ctx: svc.Ctx, version) -> list[dict]:
     return out
 
 
+async def _capitalisation_allowed(db, mod_type: str) -> None:
+    """FR-RST-007: capitalisation only in a restructuring, and only once the Owner has switched it on after the legal
+    review (V-01, V-09)."""
+    from app.services.common import get_system_settings
+    on = bool((((await get_system_settings(db)).extra or {}).get("features") or {}).get("capitalisation", False))
+    if not on:
+        raise unprocessable("CAPITALISATION_NOT_VERIFIED", "Capitalisation of overdue amounts is switched off until the legal review "
+                            "(Organisation -> Feature modules)", "ការបូកបញ្ចូលចំនួនហួសកំណត់ មិនទាន់អនុញ្ញាត")
+    if mod_type != "RESTRUCTURE":
+        raise unprocessable("VALIDATION_FAILED", "Overdue interest is capitalised only in a restructuring", "ការបូកការប្រាក់ធ្វើបានតែក្នុងការរៀបចំឡើងវិញ")
+
+
 @router.post("/loans/{loan_id}/modifications", status_code=201)
 async def request_modification(loan_id: uuid.UUID, payload: ModIn, request: Request,
                                current_user: CurrentUser = Depends(require_permission("modifications", "create")), db: AsyncSession = Depends(get_db)):
     loan = await _loan(db, loan_id, current_user)
     _active(loan)
     if payload.mod_type not in EXECUTABLE_TYPES:
-        raise unprocessable("MODIFICATION_TYPE_NOT_SUPPORTED", "Restructuring with capitalisation and refinancing follow the legal review (V-09)",
-                            "ប្រភេទនេះមិនទាន់គាំទ្រ")
+        raise unprocessable("MODIFICATION_TYPE_NOT_SUPPORTED", "Refinancing is a new loan application that names this loan (FR-RST-009)",
+                            "ការរៀបចំហិរញ្ញប្បទានឡើងវិញធ្វើតាមពាក្យស្នើឥណទានថ្មី")
     if payload.overdue_treatment == "CAPITALISE":
-        raise unprocessable("CAPITALISATION_NOT_VERIFIED", "Capitalisation of overdue amounts is not enabled until the legal review (V-09)",
-                            "ការបូកបញ្ចូលចំនួនហួសកំណត់ មិនទាន់អនុញ្ញាត")
+        await _capitalisation_allowed(db, payload.mod_type)
     if payload.effective_date < date.today():
         raise unprocessable("VALIDATION_FAILED", "The effective date cannot be in the past", "ថ្ងៃចូលជាធរមានមិនអាចនៅអតីតកាល")
     open_ = (await db.execute(select(LoanModification).where(LoanModification.loan_id == loan.id, LoanModification.status.in_(

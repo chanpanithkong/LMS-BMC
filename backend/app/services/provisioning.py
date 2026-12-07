@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AppException, conflict, unprocessable
 from app.models.accounting import JournalEntry, JournalLine
 from app.models.finance import PROVISION_BASES, ProvisionLine, ProvisionPolicy, ProvisionRun
-from app.models.servicing import LoanModification
+from app.models.servicing import SYSTEM_MOD_TYPES, LoanModification
 from app.services.common import next_document_number
 from app.services.posting import cr, dr, post_journal, q2, resolve_account
 
@@ -85,7 +85,8 @@ async def compute(db: AsyncSession, pol: ProvisionPolicy, as_of: date, branch_id
     from app.services import reports as rp
 
     restructured = set((await db.execute(select(LoanModification.loan_id).where(
-        LoanModification.status == "EXECUTED", LoanModification.effective_date <= as_of))).scalars().all())
+        LoanModification.status == "EXECUTED", LoanModification.effective_date <= as_of,
+        LoanModification.mod_type.notin_(SYSTEM_MOD_TYPES)))).scalars().all())
     out = []
     for cur in ("USD", "KHR"):
         p = rp.P(as_of=as_of, date_from=as_of, date_to=as_of, currency=cur, branch_id=branch_id)

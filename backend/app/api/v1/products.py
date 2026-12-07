@@ -73,6 +73,7 @@ class VersionBody(BaseModel):
     early_repayment: Dict[str, Any] = Field(default_factory=dict)
     rescheduling: Dict[str, Any] = Field(default_factory=dict)
     delinquency: Dict[str, Any] = Field(default_factory=dict)
+    disbursement: Dict[str, Any] = Field(default_factory=dict)  # phase 9: {"tranches_allowed", "max_tranches"}
 
 
 class ProductCreate(BaseModel):
@@ -148,6 +149,9 @@ def validate_version(v: VersionBody | LoanProductVersion) -> list[dict]:
         errs.append(_err("UNSUPPORTED_METHOD_COMBINATION",
                          f"{v.interest_method} interest cannot be combined with {', '.join(bad)}",
                          f"ការប្រាក់ {v.interest_method} មិនអាចផ្សំជាមួយ {', '.join(bad)} បានទេ", "amortisations"))
+    disb = v.disbursement or {}
+    if disb.get("tranches_allowed") and int(disb.get("max_tranches") or 0) < 2:
+        errs.append(_err("ERR_VALIDATION_FAILED", "Allow at least 2 tranches, or switch tranches off", "សូមអនុញ្ញាតយ៉ាងហោចណាស់ ២ ដំណាក់កាល", "disbursement"))
     if v.rate_type == "VARIABLE" and not v.rate_index:
         errs.append(_err("ERR_VALIDATION_FAILED", "A variable rate needs an index and margin", "អត្រាអថេរត្រូវមានសន្ទស្សន៍ និងរឹម", "rate_index"))
     if any(g != "NONE" for g in v.grace_types) and v.max_grace_periods < 1:
@@ -178,6 +182,7 @@ def _version(v: LoanProductVersion, names: dict) -> dict:
         "fees": v.fees, "penalty": v.penalty, "collateral": v.collateral, "guarantor": v.guarantor,
         "eligibility": v.eligibility, "approval_matrix": v.approval_matrix, "required_documents": v.required_documents,
         "early_repayment": v.early_repayment, "rescheduling": v.rescheduling, "delinquency": v.delinquency,
+        "disbursement": v.disbursement or {},
         "created_by": names.get(v.created_by), "submitted_by": names.get(v.submitted_by),
         "submitted_at": v.submitted_at.isoformat() if v.submitted_at else None,
         "decided_by": names.get(v.decided_by), "decided_at": v.decided_at.isoformat() if v.decided_at else None,

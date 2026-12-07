@@ -79,6 +79,7 @@ class ApplicationIn(BaseModel):
     income_items: List[Item] = Field(default_factory=list)
     expense_items: List[Item] = Field(default_factory=list)
     debt_items: List[Item] = Field(default_factory=list)
+    refinances_loan_id: Optional[uuid.UUID] = None  # FR-RST-009 (phase 9)
 
 
 class ApplicationPatch(BaseModel):
@@ -100,6 +101,15 @@ class ApplicationPatch(BaseModel):
     income_items: Optional[List[Item]] = None
     expense_items: Optional[List[Item]] = None
     debt_items: Optional[List[Item]] = None
+    refinances_loan_id: Optional[uuid.UUID] = None
+
+
+async def _check_refinance(db, borrower_id, loan_id, currency: str, app_id=None) -> None:
+    from app.services import refinancing as rf
+    if not await rf.enabled(db):
+        raise conflict("FEATURE_DISABLED", "Refinancing is switched off (Organisation -> Feature modules)",
+                       "មុខងាររៀបចំហិរញ្ញប្បទានឡើងវិញត្រូវបានបិទ")
+    await rf.check_target(db, borrower_id, loan_id, currency, exclude_application=app_id)
 
 
 class Reason(BaseModel):
@@ -394,6 +404,8 @@ async def _detail(db: AsyncSession, a: LoanApplication, user: CurrentUser) -> di
         "row_version": a.row_version, "amortisation": a.amortisation, "rate": str(a.rate), "rate_unit": v.rate_unit,
         "interest_method": v.interest_method, "day_count": v.day_count, "grace_type": a.grace_type,
         "grace_periods": a.grace_periods, "purpose": a.purpose,
+        "refinances": next(({"loan_id": str(l.id), "account_no": l.account_no, "status": l.status} for l in loans
+                            if l.id == a.refinances_loan_id), None),
         "expected_disbursement_date": a.expected_disbursement_date.isoformat(),
         "first_due_date": a.first_due_date.isoformat() if a.first_due_date else None,
         "monthly_income": str(a.monthly_income), "monthly_expenses": str(a.monthly_expenses),
@@ -518,8 +530,11 @@ async def create_application(payload: ApplicationIn, request: Request,
     debts = payload.existing_installments
     if debts is None:
         debts = sum((_monthly(Decimal(x.installment), x.frequency) for x in b.liabilities if x.currency == payload.currency), Decimal(0))
+    if payload.refinances_loan_id:
+        await _check_refinance(db, b.id, payload.refinances_loan_id, payload.currency)
     a = LoanApplication(
         borrower_id=b.id, branch_id=b.branch_id, product_id=p.id, product_version_id=v.id, status="DRAFT",
+        refinances_loan_id=payload.refinances_loan_id,
         amount=payload.amount, currency=payload.currency, term=payload.term, frequency=payload.frequency or v.frequencies[0],
         amortisation=payload.amortisation or v.amortisations[0],
         rate=payload.rate if payload.rate is not None else Decimal(v.default_rate), grace_type=payload.grace_type,
@@ -559,6 +574,8 @@ async def update_application(app_id: uuid.UUID, payload: ApplicationPatch, reque
         raise conflict("STALE_RECORD", "This application was changed by someone else; reload and try again",
                        "ពាក្យនេះត្រូវបានកែដោយអ្នកផ្សេង; សូមផ្ទុកឡើងវិញ")
     data = payload.model_dump(exclude_unset=True, exclude={"row_version"})
+    if data.get("refinances_loan_id"):
+        await _check_refinance(db, a.borrower_id, data["refinances_loan_id"], data.get("currency") or a.currency, a.id)
     old = {k: getattr(a, k) for k in data}
     for k, val in data.items():
         if k.endswith("_items"):

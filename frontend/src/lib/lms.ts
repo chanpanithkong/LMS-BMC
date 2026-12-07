@@ -95,7 +95,7 @@ export const LABELS: Record<string, string> = {
 /** Tones for LMS statuses on top of the template's statusTone(). */
 export function lmsTone(status: string): "slate" | "blue" | "emerald" | "amber" | "rose" | "indigo" {
   const s = status.toUpperCase();
-  if (["ACTIVE", "CONFIRMED", "RESOLVED", "APPROVED", "ACCEPTED", "EXECUTED", "PASS", "VERIFIED", "FULFILLED", "PLEDGED", "IN_CUSTODY", "COMPLETED", "POSTED", "PAID", "KEPT", "SENT", "REACHED", "CLOSED_PAID", "CLOSED_EARLY_SETTLEMENT", "USED", "SIGNED_OFF", "MIGRATED", "VALID", "REDEEMED", "SOLD", "MATCHED", "VALUED", "RECONCILED", "ADJUSTED"].includes(s)) return "emerald";
+  if (["ACTIVE", "CONFIRMED", "RESOLVED", "APPROVED", "ACCEPTED", "EXECUTED", "PASS", "VERIFIED", "FULFILLED", "PLEDGED", "IN_CUSTODY", "COMPLETED", "POSTED", "PAID", "KEPT", "SENT", "REACHED", "CLOSED_PAID", "CLOSED_EARLY_SETTLEMENT", "USED", "SIGNED_OFF", "MIGRATED", "VALID", "REDEEMED", "SOLD", "MATCHED", "VALUED", "RECONCILED", "ADJUSTED", "APPLIED"].includes(s)) return "emerald";
   if (["REQUESTED", "AUTHORISED", "TRANSFER_PENDING", "RUNNING", "DUE", "PARTIAL"].includes(s)) return "indigo";
   if (["OVERDUE", "PARTIAL_OVERDUE", "REVERSED", "BROKEN", "REFUSED", "WRITTEN_OFF", "BLOCKED", "DIFFERENCES", "MISSING", "DAMAGED", "DISPOSAL_APPROVED", "PROVIDER_REVERSED"].includes(s)) return "rose";
   if (["ISSUED", "QUEUED", "PROMISE", "PARTLY_KEPT", "INSPECTED", "TICKETED"].includes(s)) return "blue";
@@ -173,6 +173,7 @@ export const STATUS_LABEL: Record<string, string> = {
   BORROWER: "Borrower", CO_BORROWER: "Co-borrower", GUARANTOR: "Guarantor", REFERENCE: "Reference",
   REACHED: "Reached", NO_ANSWER: "No answer", PROMISE: "Promise to pay", REFUSED: "Refused to pay", WRONG_NUMBER: "Wrong number",
   RESCHEDULE: "Reschedule", EXTENSION: "Term extension", RATE_AMENDMENT: "Rate amendment", RESTRUCTURE: "Restructure", REFINANCE: "Refinance",
+  RATE_RESET: "Rate reset (index)", TRANCHE: "Tranche disbursement", APPLIED: "Applied",
   KEEP_DUE: "Keep overdue amounts due", SPREAD: "Spread overdue amounts", CAPITALISE: "Capitalise overdue amounts",
   WET_SIGNATURE: "Wet signature", THUMBPRINT: "Thumbprint", OVERDUE_INSTALLMENT: "Overdue principal and interest",
   OVERDUE_PRINCIPAL: "Overdue principal", DUE_REMINDER: "Repayment reminder", OVERDUE_NOTICE: "Overdue notice",

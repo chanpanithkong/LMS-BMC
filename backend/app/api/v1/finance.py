@@ -18,7 +18,7 @@ from app.models.accounting import AccountMapping, GLAccount, JournalEntry, Journ
 from app.models.auth import Branch, User
 from app.models.finance import (
     DEFAULT_CLASSES, DELEGATION_ACTIONS, POLICY_TRANSITIONS, ApprovalDelegation, BankMatch, BankStatement, BankStatementLine,
-    ProvisionLine, ProvisionPolicy, ProvisionRun,
+    ProvisionLine, ProvisionPolicy, ProvisionRun, RATE_VALUE_TRANSITIONS, RateIndex, RateIndexValue,
 )
 from app.models.ledger import LoanBalance
 from app.models.products import LoanProductVersion
@@ -673,3 +673,141 @@ async def revoke_delegation(did: uuid.UUID, payload: ReasonIn, request: Request,
     await db.commit()
     users = {u.id: u for u in (await db.execute(select(User))).scalars().all()}
     return ok(_dl(d, users, current_user))
+
+
+# ============================================================================ variable-rate indexes (phase 9, FR-CALC-013)
+class RateIndexIn(BaseModel):
+    code: str = Field(..., min_length=2, max_length=40, pattern=r"^[A-Z0-9_-]+$")
+    name_en: str = Field(..., min_length=2, max_length=160)
+    name_km: Optional[str] = Field(None, max_length=160)
+    currency: Optional[Literal["USD", "KHR"]] = None
+
+
+class RateValueIn(BaseModel):
+    effective_from: date
+    value_pct: Decimal = Field(..., ge=0, le=100, max_digits=9, decimal_places=4)
+    note: Optional[str] = Field(None, max_length=1000)
+
+
+def _rv(v: RateIndexValue, names: dict, current_user: CurrentUser) -> dict:
+    return {"id": str(v.id), "effective_from": v.effective_from.isoformat(), "value_pct": str(v.value_pct), "note": v.note,
+            "status": v.status, "created_by": names.get(v.created_by), "created_at": v.created_at.isoformat(),
+            "decided_by": names.get(v.decided_by), "decided_at": v.decided_at.isoformat() if v.decided_at else None,
+            "decision_note": v.decision_note, "applied_at": v.applied_at.isoformat() if v.applied_at else None,
+            "applied_summary": v.applied_summary,
+            "can_decide": v.status == "PENDING_APPROVAL" and current_user.has_permission("accounting", "approve")
+            and v.created_by != current_user.id}
+
+
+async def _ri(db, idx: RateIndex, names: dict, current_user: CurrentUser) -> dict:
+    from app.services import repricing
+    loans = await repricing.loans_on(db, idx.code, idx.currency)
+    products = (await db.execute(select(func.count(func.distinct(LoanProductVersion.product_id)))
+                                 .where(LoanProductVersion.rate_type == "VARIABLE", LoanProductVersion.rate_index == idx.code))).scalar_one()
+    current = next((v for v in idx.values if v.status in ("APPROVED", "APPLIED") and v.effective_from <= date.today()), None)
+    return {"id": str(idx.id), "code": idx.code, "name_en": idx.name_en, "name_km": idx.name_km, "currency": idx.currency,
+            "is_active": idx.is_active, "current_value": str(current.value_pct) if current else None,
+            "current_from": current.effective_from.isoformat() if current else None, "active_loans": len(loans),
+            "products": products, "values": [_rv(v, names, current_user) for v in idx.values]}
+
+
+async def _index(db, iid: uuid.UUID) -> RateIndex:
+    idx = (await db.execute(select(RateIndex).where(RateIndex.id == iid).options(selectinload(RateIndex.values))
+                            .execution_options(populate_existing=True))).scalar_one_or_none()
+    if not idx:
+        raise not_found("Rate index")
+    return idx
+
+
+@router.get("/rate-indexes")
+async def list_rate_indexes(current_user: CurrentUser = Depends(require_permission("accounting", "view")), db: AsyncSession = Depends(get_db)):
+    names = await _names(db)
+    rows = (await db.execute(select(RateIndex).options(selectinload(RateIndex.values)).order_by(RateIndex.code))).scalars().all()
+    return ok({"indexes": [await _ri(db, i, names, current_user) for i in rows],
+               "can_create": current_user.has_permission("accounting", "create")})
+
+
+@router.post("/rate-indexes", status_code=201)
+async def create_rate_index(payload: RateIndexIn, request: Request, current_user: CurrentUser = Depends(require_permission("accounting", "create")),
+                            db: AsyncSession = Depends(get_db)):
+    if (await db.execute(select(RateIndex.id).where(RateIndex.code == payload.code))).first():
+        raise conflict("DUPLICATE_CODE", f"Index {payload.code} already exists", "សន្ទស្សន៍នេះមានរួចហើយ")
+    idx = RateIndex(code=payload.code, name_en=payload.name_en, name_km=payload.name_km, currency=payload.currency, is_active=True,
+                    created_by=current_user.id, values=[])
+    db.add(idx)
+    await db.flush()
+    await _audit(db, request, current_user, "CREATE", "RateIndex", idx.id, None, payload.model_dump(mode="json"))
+    await db.commit()
+    return ok(await _ri(db, await _index(db, idx.id), await _names(db), current_user))
+
+
+@router.post("/rate-indexes/{iid}/values", status_code=201)
+async def propose_rate_value(iid: uuid.UUID, payload: RateValueIn, request: Request,
+                             current_user: CurrentUser = Depends(require_permission("accounting", "create")), db: AsyncSession = Depends(get_db)):
+    """A new index value; it takes effect after another user approves it. Prospective only (BR-CALC-006)."""
+    idx = await _index(db, iid)
+    if payload.effective_from < date.today():
+        raise unprocessable("RATE_CHANGE_NOT_PROSPECTIVE", "An index value applies from today or a later date",
+                            "តម្លៃសន្ទស្សន៍អនុវត្តចាប់ពីថ្ងៃនេះ ឬក្រោយ")
+    if any(v.effective_from == payload.effective_from and v.status != "REJECTED" for v in idx.values):
+        raise conflict("DUPLICATE_DATE", "The index already has a value from this date", "សន្ទស្សន៍មានតម្លៃសម្រាប់ថ្ងៃនេះរួចហើយ")
+    v = RateIndexValue(index_id=idx.id, effective_from=payload.effective_from, value_pct=payload.value_pct, note=payload.note,
+                       status="PENDING_APPROVAL", created_by=current_user.id)
+    db.add(v)
+    await db.flush()
+    await _audit(db, request, current_user, "PROPOSE", "RateIndexValue", v.id, None,
+                 {"index": idx.code, "effective_from": v.effective_from.isoformat(), "value_pct": str(v.value_pct)}, payload.note)
+    await db.commit()
+    return ok(await _ri(db, await _index(db, iid), await _names(db), current_user))
+
+
+@router.get("/rate-index-values/{vid}/preview")
+async def preview_rate_value(vid: uuid.UUID, current_user: CurrentUser = Depends(require_permission("accounting", "view")),
+                             db: AsyncSession = Depends(get_db)):
+    from app.services import repricing
+    v = (await db.execute(select(RateIndexValue).where(RateIndexValue.id == vid))).scalar_one_or_none()
+    if not v:
+        raise not_found("Index value")
+    idx = await _index(db, v.index_id)
+    return ok({"index": idx.code, "value_pct": str(v.value_pct), "effective_from": v.effective_from.isoformat(),
+               "loans": await repricing.preview(db, idx, v.value_pct)})
+
+
+@router.post("/rate-index-values/{vid}/approve")
+async def approve_rate_value(vid: uuid.UUID, payload: NoteIn, request: Request,
+                             current_user: CurrentUser = Depends(require_permission("accounting", "approve")), db: AsyncSession = Depends(get_db)):
+    """Approve; a value effective today is applied at once, a later one by end of day on its date."""
+    from app.services import repricing
+    v = (await db.execute(select(RateIndexValue).where(RateIndexValue.id == vid))).scalar_one_or_none()
+    if not v:
+        raise not_found("Index value")
+    assert_transition(RATE_VALUE_TRANSITIONS, v.status, "APPROVED", "Index value")
+    assert_not_self_approval(v.created_by, current_user.id)
+    if v.effective_from < date.today():
+        raise unprocessable("RATE_CHANGE_NOT_PROSPECTIVE", "The effective date has passed; reject it and propose a new value",
+                            "ថ្ងៃចូលជាធរមានបានកន្លងផុត")
+    v.status, v.decided_by, v.decided_at, v.decision_note = "APPROVED", current_user.id, _now(), payload.comment
+    summary = None
+    if v.effective_from <= date.today():
+        summary = await repricing.apply_value(db, current_user.id, v)
+        v.status, v.applied_at, v.applied_summary = "APPLIED", _now(), summary
+    await _audit(db, request, current_user, "APPROVE", "RateIndexValue", v.id, {"status": "PENDING_APPROVAL"},
+                 {"status": v.status, "repriced": len(summary["repriced"]) if summary else None,
+                  "skipped": len(summary["skipped"]) if summary else None}, payload.comment)
+    await db.commit()
+    return ok(await _ri(db, await _index(db, v.index_id), await _names(db), current_user))
+
+
+@router.post("/rate-index-values/{vid}/reject")
+async def reject_rate_value(vid: uuid.UUID, payload: ReasonIn, request: Request,
+                            current_user: CurrentUser = Depends(require_permission("accounting", "approve")), db: AsyncSession = Depends(get_db)):
+    v = (await db.execute(select(RateIndexValue).where(RateIndexValue.id == vid))).scalar_one_or_none()
+    if not v:
+        raise not_found("Index value")
+    assert_transition(RATE_VALUE_TRANSITIONS, v.status, "REJECTED", "Index value")
+    assert_not_self_approval(v.created_by, current_user.id)
+    v.status, v.decided_by, v.decided_at, v.decision_note = "REJECTED", current_user.id, _now(), payload.reason
+    await _audit(db, request, current_user, "REJECT", "RateIndexValue", v.id, {"status": "PENDING_APPROVAL"}, {"status": "REJECTED"},
+                 payload.reason)
+    await db.commit()
+    return ok(await _ri(db, await _index(db, v.index_id), await _names(db), current_user))

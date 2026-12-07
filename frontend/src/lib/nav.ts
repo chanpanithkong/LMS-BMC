@@ -3,7 +3,7 @@
 // and "Navigation group" table. Labels are English source strings; Khmer comes from
 // lib/locales/km.json via tr(). `module` must match a key in backend app/core/rbac.py MODULES.
 import type { LucideIcon } from "lucide-react";
-import { LayoutDashboard, Users, ShieldCheck, Bell, Settings, ScrollText, UserRound, FileText, Package, Calculator, Building, ClipboardList, Gavel, Landmark, Shield, FileStack, HandCoins, Coins, Vault, BookOpen, Siren, BarChart3, Mail, Rocket, Gem, FileX2, Webhook, Smartphone, Scale, Banknote, KeyRound } from "lucide-react";
+import { LayoutDashboard, Users, ShieldCheck, Bell, Settings, ScrollText, UserRound, FileText, Package, Calculator, Building, ClipboardList, Gavel, Landmark, Shield, FileStack, HandCoins, Coins, Vault, BookOpen, Siren, BarChart3, Mail, Rocket, Gem, FileX2, Webhook, Smartphone, Scale, Banknote, KeyRound, Percent } from "lucide-react";
 
 export interface NavItem {
   href: string;
@@ -65,6 +65,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/accounting", label: "Accounting", icon: BookOpen, module: "accounting" },
       { href: "/provisioning", label: "Provisioning", icon: Scale, module: "accounting" },
       { href: "/bank-reconciliation", label: "Bank reconciliation", icon: Banknote, module: "accounting" },
+      { href: "/rate-indexes", label: "Rate indexes", icon: Percent, module: "accounting" },
       { href: "/reports", label: "Reports", icon: BarChart3, module: "reports" },
     ],
   },

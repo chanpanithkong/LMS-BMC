@@ -72,3 +72,11 @@ Status values: Met · Open · N/A (with reason). Evidence lives in this folder u
   (V-10) before go-live; changing them later affects only future postings.
 - Approval limits: Owner sets per-action limits for each approver; check delegations are revoked after pilot cover ends.
 - Bank reconciliation: map each bank account (BANK mapping) and reconcile the first month's statement before cut-over sign-off.
+
+## Phase 9 additions to check before go-live
+- Database migration `0006_phase9` applied and the REFINANCE mapping (2190 Refinancing clearing) present in Accounting -> Mappings.
+- Capitalisation and refinancing stay off (Organisation -> Feature modules) until the legal review (V-01) and the
+  accountant (V-09) confirm the treatment.
+- Variable-rate products: create each rate index (`/rate-indexes`) with its current value before activating a VARIABLE
+  product version that names it; check the repricing preview before approving a new value.
+- Tranche products: set the maximum tranches on the product version; confirm the 2190 balance is zero at each month end.

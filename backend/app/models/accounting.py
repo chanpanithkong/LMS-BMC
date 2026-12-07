@@ -43,6 +43,7 @@ MAPPING_KEYS = {
     "PENALTY_SUSPENSE": "Penalties in suspense",
     "DEFERRED_FEE_INCOME": "Deferred fee income",
     "IMPAIRMENT_EXPENSE": "Impairment / provision expense",
+    "REFINANCE": "Refinancing clearing (new loan pays off old loan)",
 }
 
 JOURNAL_STATUSES = ("PENDING_APPROVAL", "POSTED", "REJECTED", "REVERSED")

@@ -12,6 +12,7 @@ Phases follow SRS Section 21. Each phase is delivered tested and runnable; `docs
 | 6 | Hardening: load / security / restore tests, migration, UAT, pilot | **Delivered** (system side; staging runs and sign-offs pending) |
 | 7 | Pawn lending (FR-PWN-001..007), write-off and recovery, payment gateway, borrower self-service portal, phase 6 backlog | **Delivered** |
 | 8 | Provisioning (FR-ACC-008, RPT-38), accrual suspension (FR-ACC-006), fee recognition (FR-PEN-009), bank reconciliation (FR-ACC-010), advance-payment rule (FR-PAY-005), action limits and delegation (FR-AUTH-006), officer and cashier dashboards (FR-DSH-002/004), borrower history (FR-BOR-011) | **Delivered** |
+| 9 | Variable-rate repricing (FR-CALC-013), capitalisation in restructuring (FR-RST-007), tranche disbursement (FR-DISB-008), refinancing execution (FR-RST-009) | **Delivered** |
 
 ## Phase 1–2 decisions (also in TRACEABILITY notes)
 - `SUPER_ADMIN` is an installation account only; day-to-day administration uses the SRS `SYSADMIN` role.
@@ -109,4 +110,19 @@ Phases follow SRS Section 21. Each phase is delivered tested and runnable; `docs
 
 ## After phase 8
 1. Accountant confirms provisioning classes/rates (V-09) and recognition settings (V-10) before the first live run.
-2. Refinancing execution, tranches, variable-rate repricing, capitalisation and credit bureau remain out of scope.
+2. Credit bureau remains out of scope (refinancing, tranches, repricing and capitalisation were delivered in phase 9).
+
+## Phase 9 decisions (also in TRACEABILITY notes)
+- Rate resets and later tranches are recorded as executed system modifications (RATE_RESET, TRANCHE) with a new schedule
+  version on the contractual due dates. They are not restructurings and do not count for provisioning.
+- Repricing: index value proposed by the accountant, approved by another user; applied at once when effective today, else by
+  end of day. Effective date is the later of the value date and the loan's accrued-to date.
+- Tranches: product setting (max 2-12); allowed only before the first repayment and never dated before the last tranche.
+- Refinancing: feature toggle, same borrower and currency, full principal, value date today; the old loan's payoff is
+  credited to 2190 by the new loan and debited by an internal REFINANCE settlement on the old loan.
+- Capitalisation: feature toggle (off by default until V-01/V-09), RESTRUCTURE only; fees and penalties stay due on the
+  first new installment.
+
+## After phase 9
+1. Owner switches on capitalisation and refinancing only after the legal and accounting reviews (V-01, V-09).
+2. Credit bureau integration remains out of scope.

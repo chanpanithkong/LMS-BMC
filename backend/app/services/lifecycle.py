@@ -68,6 +68,14 @@ async def close_loan(ctx: svc.Ctx, status: str, reason: str) -> dict:
         raise conflict("OUTSTANDING_OBLIGATIONS", "The loan cannot be closed while any amount is outstanding",
                        "មិនអាចបិទកម្ចីបានទេ ខណៈនៅមានចំនួនជំពាក់", {"outstanding": outstanding(ctx)})
     await _status(ctx, status, reason)
+    if status in ("CLOSED_PAID", "CLOSED_EARLY_SETTLEMENT"):
+        # Everything was collected: income still held in suspense (e.g. suspended interest later capitalised, phase 9)
+        # is recognised now.
+        from app.services import recognition as rec
+        held = await rec.suspense_balances(ctx)
+        lines = await rec.release_lines(ctx, dict(held), dict(held))
+        if lines:
+            await ctx.journal(date.today(), "SUSPENSE_RELEASE", ctx.loan.id, f"{ctx.loan.account_no}: suspense released on closure", lines)
     released = await release_security(ctx)
     from app.services.collections import close_case
     await close_case(ctx.db, ctx.loan.id, date.today(), "Loan closed")
@@ -304,23 +312,31 @@ async def advance_to_principal(ctx: svc.Ctx, rep, version: LoanProductVersion) -
 
 
 # ----------------------------------------------------------------------------- modifications (WF-11)
-async def modification_rows(ctx: svc.Ctx, mod, effective: date, version: LoanProductVersion) -> tuple[list[dict], dict]:
-    """New schedule rows for a modification, with the overdue treatment applied (FR-RST-007)."""
+async def modification_rows(ctx: svc.Ctx, mod, effective: date, version: LoanProductVersion, *, extra_principal: Decimal = ZERO,
+                            first_due: Optional[date] = None) -> tuple[list[dict], dict]:
+    """New schedule rows for a modification, with the overdue treatment applied (FR-RST-007).
+
+    extra_principal: a later tranche added to the principal re-amortised (FR-DISB-008).
+    first_due: keep the contractual due dates (index resets and tranches) instead of starting a new period grid.
+    CAPITALISE (phase 9, only when the capitalisation module is on): overdue principal is re-amortised and overdue interest
+    is added to principal (§11.6 example 10); overdue fees and penalties stay due on the first new row."""
     from app.services import origination as osvc
 
-    if mod.overdue_treatment == "CAPITALISE":
-        raise unprocessable("CAPITALISATION_NOT_VERIFIED", "Capitalisation of overdue amounts is not enabled until the legal review (V-09)",
-                            "ការបូកបញ្ចូលចំនួនហួសកំណត់ទៅក្នុងប្រាក់ដើម មិនទាន់អនុញ្ញាត")
     billed = [i for i in ctx.insts if i.billed]
     future = [i for i in ctx.insts if not i.billed]
     overdue = [i for i in billed if any(svc.unpaid(i, c) > 0 for c in svc.ALLOC)]
     p_new = unbilled_principal(ctx)
     accrued = q2(sum((i.interest_accrued for i in future), ZERO))
     carried = q2(sum((i.carried_interest for i in future), ZERO))
+    p_new = q2(p_new + extra_principal)
     rows: list[dict] = []
-    spread_interest, fee_pen = ZERO, (ZERO, ZERO)
+    spread_interest, fee_pen, capitalised = ZERO, (ZERO, ZERO), ZERO
     if mod.overdue_treatment == "KEEP_DUE":
         rows += [copy_row(i) for i in overdue]
+    elif mod.overdue_treatment == "CAPITALISE":
+        capitalised = q2(sum((svc.unpaid(i, "INTEREST") for i in overdue), ZERO))
+        p_new = q2(p_new + sum((svc.unpaid(i, "PRINCIPAL") for i in overdue), ZERO) + capitalised)
+        fee_pen = (q2(sum((svc.unpaid(i, "FEE") for i in overdue), ZERO)), q2(sum((svc.unpaid(i, "PENALTY") for i in overdue), ZERO)))
     else:  # SPREAD: overdue principal is re-amortised, overdue interest spread, fees and penalties on the first new row
         p_new = q2(p_new + sum((svc.unpaid(i, "PRINCIPAL") for i in overdue), ZERO))
         spread_interest = q2(sum((svc.unpaid(i, "INTEREST") for i in overdue), ZERO))
@@ -330,7 +346,7 @@ async def modification_rows(ctx: svc.Ctx, mod, effective: date, version: LoanPro
     sched = await osvc.schedule_for(ctx.db, version, amount=p_new, currency=ctx.loan.currency, term=mod.new_installments,
                                     frequency=ctx.loan.frequency, amortisation=ctx.loan.amortisation, rate=mod.new_rate,
                                     grace_type="PRINCIPAL" if mod.grace_periods else "NONE", grace_periods=mod.grace_periods,
-                                    disbursement_date=effective, first_due_date=None, branch_id=ctx.loan.branch_id)
+                                    disbursement_date=effective, first_due_date=first_due, branch_id=ctx.loan.branch_id)
     n = len(sched["installments"])
     unit = Decimal("1") if ctx.loan.currency == "KHR" else Decimal("0.01")
     each = (spread_interest / n).quantize(unit, rounding="ROUND_DOWN") if n else ZERO
@@ -347,21 +363,28 @@ async def modification_rows(ctx: svc.Ctx, mod, effective: date, version: LoanPro
         prev = due
     summary = {"principal_rescheduled": str(p_new), "installments": n, "first_due_date": sched["installments"][0]["due_date"],
                "regular_installment": sched["installments"][min(1, n - 1)]["total"] if n else None,
-               "overdue_interest_spread": str(spread_interest),
+               "overdue_interest_spread": str(spread_interest), "interest_capitalised": str(capitalised),
                "accrued_interest_carried": str(q2(accrued + carried)),
                "overdue_rows_kept": len(overdue) if mod.overdue_treatment == "KEEP_DUE" else 0,
                "total_interest": str(q2(sum((Decimal(r["interest"]) for r in sched["installments"]), ZERO)))}
     return rows, summary
 
 
-async def execute_modification(ctx: svc.Ctx, mod, version: LoanProductVersion) -> int:
+async def execute_modification(ctx: svc.Ctx, mod, version: LoanProductVersion, *, extra_principal: Decimal = ZERO,
+                               first_due: Optional[date] = None) -> int:
     """Execute on the effective date: catch up, record pre-change delinquency, write the new terms and schedule version."""
     eff = mod.effective_date
     await bring_to(ctx, eff)
     mod.dpd_before = svc.dpd(ctx.insts, eff, tolerance=ctx.tolerance)
     await svc.snapshot(ctx, eff)  # delinquency history before the change stays (FR-RST-010)
     # Amounts moved from installments no longer in force: SPREAD moves overdue fees/penalties onto the new first row.
-    rows, summary = await modification_rows(ctx, mod, eff, version)
+    rows, summary = await modification_rows(ctx, mod, eff, version, extra_principal=extra_principal, first_due=first_due)
+    cap = Decimal(summary.get("interest_capitalised") or "0")
+    if cap > 0:  # §11.6 example 10: Dr loans receivable / Cr interest receivable; the interest stops being due
+        j = await ctx.journal(eff, "CAPITALISATION", mod.id, f"{mod.number}: overdue interest capitalised",
+                              [dr("LOAN_PRINCIPAL", cap), cr("INTEREST_RECEIVABLE", cap)])
+        ctx.txn("CAPITALISATION", "INTEREST_DUE", -cap, eff, "MODIFICATION", mod.id, journal_id=j.id, note=f"{mod.number}: interest capitalised")
+        ctx.txn("CAPITALISATION", "PRINCIPAL", cap, eff, "MODIFICATION", mod.id, journal_id=j.id, note=f"{mod.number}: interest capitalised")
     # Unbilled accrued interest of the dropped rows is carried (carried_interest) on the new first row: it is already
     # in the ledger as accrued and must not be accrued again; move it from accrued to due so billing ignores it.
     future_accrued = q2(sum((i.interest_accrued for i in ctx.insts if not i.billed), ZERO))
@@ -390,5 +413,46 @@ async def execute_modification(ctx: svc.Ctx, mod, version: LoanProductVersion) -
     await svc.bill_due(ctx, upto)
     from app.services.collections import refresh_case
     await refresh_case(ctx, date.today())
+    # The snapshot taken on the effective date keeps the delinquency before the change (DPD, overdue); its balances must
+    # follow the ledger, because a same-day capitalisation or tranche changes principal and reports read the snapshot.
+    from app.models.ledger import LoanBalanceSnapshot
+    snap = (await ctx.db.execute(select(LoanBalanceSnapshot).where(LoanBalanceSnapshot.loan_id == ctx.loan.id,
+                                                                   LoanBalanceSnapshot.business_date == eff))).scalar_one_or_none()
+    if snap is not None:
+        b = ctx.bal
+        snap.principal_outstanding, snap.interest_accrued, snap.interest_due = b.principal_outstanding, b.interest_accrued, b.interest_due
+        snap.fees_outstanding, snap.penalties_outstanding, snap.unapplied = b.fees_outstanding, b.penalties_outstanding, b.unapplied
     return v
 
+
+
+# ----------------------------------------------------------------------------- system schedule versions (phase 9)
+async def system_modification(ctx: svc.Ctx, mod_type: str, reason: str, effective: date, new_rate: Decimal, comparison: dict):
+    """An executed schedule change that needs no borrower decision (contractual index reset, later tranche): recorded as a
+    LoanModification so the schedule-version history shows it; not a restructuring (SYSTEM_MOD_TYPES)."""
+    from app.models.servicing import LoanModification
+    from app.services.common import next_document_number
+
+    await bring_to(ctx, effective)
+    future = [i for i in ctx.insts if not i.billed]
+    if not future:
+        raise conflict("NO_REMAINING_INSTALLMENTS", "Every installment has fallen due; the schedule cannot be changed this way",
+                       "កាលវិភាគគ្មានការបង់រំលស់នៅសល់")
+    m = LoanModification(number=await next_document_number(ctx.db, "MODIFICATION", "MOD"), loan_id=ctx.loan.id,
+                         branch_id=ctx.loan.branch_id, mod_type=mod_type, reason=reason, effective_date=effective,
+                         new_installments=len(future), new_rate=new_rate, grace_periods=0, overdue_treatment="KEEP_DUE",
+                         comparison=comparison, status="ACCEPTED", created_by=ctx.user_id, decided_by=ctx.user_id,
+                         decided_at=_now())
+    ctx.db.add(m)
+    await ctx.db.flush()
+    return m, future[0].due_date
+
+
+async def apply_tranche(ctx: svc.Ctx, d, version: LoanProductVersion):
+    """FR-DISB-008: a later tranche before the first repayment re-amortises (disbursed so far + tranche) over the remaining
+    installments on the contractual due dates; interest already accrued on the earlier tranches is carried."""
+    m, first_due = await system_modification(ctx, "TRANCHE", f"Tranche {d.reference} of {d.amount} {d.currency}", d.value_date,
+                                             ctx.loan.rate, {"tranche": d.reference, "amount": str(d.amount)})
+    v = await execute_modification(ctx, m, version, extra_principal=d.amount, first_due=first_due)
+    m.status, m.executed_at, m.executed_by = "EXECUTED", _now(), ctx.user_id
+    return m, v

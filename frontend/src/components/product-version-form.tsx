@@ -15,7 +15,7 @@ export interface VersionDraft {
   collateral_required: boolean; collateral_coverage: string; guarantor_required: boolean; min_age: string; max_age: string;
   min_income: string; borrower_types: string[]; required_documents: string[]; early_allowed: boolean; early_notice: string;
   early_fee_pct: string; resched_allowed: boolean; write_off_days: string;
-  advance_rule: string; prepay_option: string;
+  advance_rule: string; prepay_option: string; tranches_allowed: boolean; max_tranches: string;
 }
 
 const VALID: Record<string, readonly string[]> = {
@@ -50,6 +50,7 @@ export function draftFromVersion(v: any | null): VersionDraft {
     early_notice: s(v?.early_repayment?.notice_days, "7"), early_fee_pct: s(v?.early_repayment?.fee_pct, "0"),
     resched_allowed: v?.rescheduling?.allowed ?? true, write_off_days: s(v?.delinquency?.write_off_days, "360"),
     advance_rule: s(v?.delinquency?.waterfall?.advance, "HOLD_UNAPPLIED"), prepay_option: s(v?.delinquency?.waterfall?.prepay_option, "REDUCE_TERM"),
+    tranches_allowed: !!v?.disbursement?.tranches_allowed, max_tranches: s(v?.disbursement?.max_tranches, "2"),
   };
 }
 
@@ -78,6 +79,7 @@ export function versionPayload(d: VersionDraft, base: any | null): Record<string
     delinquency: { ...(base?.delinquency ?? { par_buckets: [1, 30, 60, 90, 180] }), write_off_days: Number(d.write_off_days || 0),
       waterfall: { components: ["PENALTY", "FEE", "INTEREST", "PRINCIPAL"], installments: "OLDEST_FIRST", ...(base?.delinquency?.waterfall ?? {}),
         advance: d.advance_rule, prepay_option: d.prepay_option } },
+    disbursement: d.tranches_allowed ? { tranches_allowed: true, max_tranches: Number(d.max_tranches || 2) } : { tranches_allowed: false, max_tranches: 1 },
   };
 }
 
@@ -184,6 +186,8 @@ export function VersionForm({ d, onChange }: { d: VersionDraft; onChange: (d: Ve
         <F label="Notice days"><Input type="number" min="0" value={d.early_notice} onChange={(e) => set("early_notice", e.target.value)} /></F>
         <F label="Early repayment fee %"><Input type="number" step="0.01" min="0" value={d.early_fee_pct} onChange={(e) => set("early_fee_pct", e.target.value)} /></F>
         <label className="flex items-center gap-2 text-xs khmer-safe"><input type="checkbox" checked={d.resched_allowed} onChange={(e) => set("resched_allowed", e.target.checked)} /> {tr("Rescheduling allowed")}</label>
+        <label className="flex items-center gap-2 text-xs khmer-safe"><input type="checkbox" checked={d.tranches_allowed} onChange={(e) => set("tranches_allowed", e.target.checked)} /> {tr("Disburse in tranches")}</label>
+        {d.tranches_allowed && <F label="Maximum tranches"><Input type="number" min="2" max="12" value={d.max_tranches} onChange={(e) => set("max_tranches", e.target.value)} /></F>}
       </Fieldset>
 
       <Fieldset title="Eligibility, security and documents">
